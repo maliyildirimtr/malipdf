@@ -129,6 +129,14 @@ function recordNativeStatusDiagnostics(res: NativeICloudReply): void {
   });
 }
 
+/** Another device's library index is still downloading from iCloud; the sync retries later. */
+export class ICloudStillDownloadingError extends Error {
+  constructor(readonly pendingNames: readonly string[]) {
+    super('iCloud is still downloading your library from your other devices. Folders and documents appear as soon as it finishes.');
+    this.name = 'ICloudStillDownloadingError';
+  }
+}
+
 export class ICloudSyncAdapter implements SyncAdapter {
   readonly id = 'icloud' as const;
 
@@ -232,35 +240,59 @@ export class ICloudSyncAdapter implements SyncAdapter {
     return buf ? new Uint8Array(buf) : null;
   }
 
-  /** null ONLY when no manifest exists yet; bridge/IPC/download failures throw. */
+  /**
+   * null ONLY when no manifest exists yet; bridge/IPC/download failures throw.
+   *
+   * Every device's index must be read before syncing. On a newly set-up device
+   * (e.g. an iPhone) the other devices' indexes are often still iCloud
+   * placeholders: syncing with only part of the library would show no folders
+   * here and could send stale records back to the other devices. So a listed
+   * index that cannot be read yet stops this sync; the iCloud change event and
+   * the periodic sync retry once it has downloaded.
+   */
   async readManifest(): Promise<SyncManifest | null> {
     const entries = await this.listAllEntries();
     const listedNames = entries.map((e) => e.name).filter(isManifestFileName);
+    const listed = new Set(listedNames.map((n) => n.toLowerCase()));
     const hasPerDevice = listedNames.some((n) => n.toLowerCase() !== LEGACY_MANIFEST_NAME);
     const manifestNames = Array.from(new Set([...listedNames, LEGACY_MANIFEST_NAME]));
 
     const manifests: SyncManifest[] = [];
-    let firstError: unknown = null;
+    const pending: string[] = [];
     for (const name of manifestNames) {
+      const isLegacy = name.toLowerCase() === LEGACY_MANIFEST_NAME;
+      let bytes: Uint8Array | null;
       try {
-        const bytes = await this.readRawFile(name);
-        if (!bytes) continue;
+        bytes = await this.readRawFile(name);
+      } catch (err) {
+        // The retired legacy index never blocks the per-device ones.
+        if (isLegacy && hasPerDevice) continue;
+        pending.push(name);
+        if (!(err instanceof Error) || !/download/i.test(err.message)) {
+          console.warn(`[MaliPDF] iCloud: could not read ${name}:`, err);
+        }
+        continue;
+      }
+      if (!bytes) {
+        // Listed by iCloud but not readable yet: still arriving.
+        if (listed.has(name.toLowerCase()) && !(isLegacy && hasPerDevice)) pending.push(name);
+        continue;
+      }
+      try {
         manifests.push(parseSyncManifest(bytes));
       } catch (err) {
-        // Never block per-device manifests if only the retired legacy library-sync.json is damaged
-        if (hasPerDevice && name.toLowerCase() === LEGACY_MANIFEST_NAME) continue;
-        if (!firstError) firstError = err;
+        // The retired legacy index never blocks the per-device ones.
+        if (isLegacy && hasPerDevice) continue;
+        // A damaged index stops the sync: treating it as missing would overwrite
+        // newer files. Its device rewrites it (atomically) on its next sync.
+        throw err;
       }
     }
-    if (manifests.length === 0 && firstError) {
-      throw firstError;
-    }
-    // If at least one device manifest succeeded while another is still downloading
-    // over cellular, merge what arrived now and let iCloud's update event pull the rest.
-    if (firstError && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('malipdf:icloud-changed'));
-      }, 2500);
+    if (pending.length > 0) {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        setTimeout(() => window.dispatchEvent(new CustomEvent('malipdf:icloud-changed')), 4000);
+      }
+      throw new ICloudStillDownloadingError(pending);
     }
     return mergeSyncManifests(manifests);
   }

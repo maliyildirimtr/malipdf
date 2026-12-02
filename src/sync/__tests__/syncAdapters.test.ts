@@ -121,7 +121,7 @@ describe('iPad iCloud adapter', () => {
     });
   });
 
-  it('merges available device manifests when another device manifest is still downloading', async () => {
+  it('waits instead of syncing a partial library while another device manifest is still downloading', async () => {
     const manifestA = JSON.stringify({
       version: 1,
       updatedAt: 1000,
@@ -151,7 +151,37 @@ describe('iPad iCloud adapter', () => {
       }, 0);
     });
     const a = new ICloudSyncAdapter();
-    const merged = await a.readManifest();
-    expect(merged?.folders.map((f) => f.name)).toEqual(['Dersler']);
+    // Syncing with only the Mac's index would hide the iPad's folders on this
+    // device and could push stale records back: the sync must wait.
+    await expect(a.readManifest()).rejects.toThrow(/still downloading/i);
+  });
+
+  it('merges every device manifest once all of them have downloaded', async () => {
+    const make = (deviceId: string, folder: string) => Buffer.from(JSON.stringify({
+      version: 1,
+      updatedAt: 1000,
+      deviceId,
+      folders: [{ id: `f-${deviceId}`, name: folder, color: 'blue', parentId: null, scope: 'cloud', favorite: false, createdAt: 900, updatedAt: 900 }],
+      items: [],
+    }), 'utf8').toString('base64');
+    const data: Record<string, string> = {
+      'sync-device-dev-mac.json': make('dev-mac', 'Dersler'),
+      'sync-device-dev-ipad.json': make('dev-ipad', 'Lab'),
+    };
+    ipadWindow((msg) => {
+      setTimeout(() => {
+        if (msg.op === 'list') {
+          g.window.__malipdfICloudResolve({
+            id: msg.id,
+            ok: true,
+            files: Object.keys(data).map((name) => ({ name, size: 100, updatedAt: 1000 })),
+          });
+        } else if (msg.op === 'read') {
+          g.window.__malipdfICloudResolve({ id: msg.id, ok: true, data: data[msg.name as string] ?? null });
+        }
+      }, 0);
+    });
+    const merged = await new ICloudSyncAdapter().readManifest();
+    expect(merged?.folders.map((f) => f.name).sort()).toEqual(['Dersler', 'Lab']);
   });
 });

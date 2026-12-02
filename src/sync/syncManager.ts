@@ -29,7 +29,7 @@ import { extractEditableData } from '../pdf/editableData';
 import { nanoid } from '../utils/nanoid';
 import { useSyncStore } from '../store/syncStore';
 import { FolderSyncAdapter } from './adapters/folderSyncAdapter';
-import { ICloudSyncAdapter } from './adapters/icloudSyncAdapter';
+import { ICloudStillDownloadingError, ICloudSyncAdapter } from './adapters/icloudSyncAdapter';
 import { buildSyncPlan } from './syncMerge';
 import {
   fingerprintPdfBytes,
@@ -527,6 +527,12 @@ async function runSingleSyncPass(): Promise<boolean> {
     return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    // Waiting for iCloud to deliver another device's index is not a failure:
+    // nothing was changed and the sync retries on its own.
+    if (err instanceof ICloudStillDownloadingError) {
+      useSyncStore.getState().setStatus('syncing', msg);
+      return false;
+    }
     useSyncStore.getState().setStatus('error', msg);
     return false;
   }

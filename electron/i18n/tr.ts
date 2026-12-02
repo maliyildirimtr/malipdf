@@ -929,6 +929,8 @@ export const TR: Readonly<Record<string, string>> = {
   'Share or Print': 'Paylaş veya Yazdır',
   'Share or Export': 'Paylaş veya Dışa Aktar',
   'Draw with Apple Pencil only': 'Yalnızca Apple Pencil ile çiz',
+  'iCloud is still downloading your library from your other devices. Folders and documents appear as soon as it finishes.':
+    'iCloud, kütüphanenizi diğer cihazlarınızdan hâlâ indiriyor. Klasörler ve belgeler biter bitmez görünecek.',
   'Tablet mode': 'Tablet modu',
   'Desktop Mode': 'Masaüstü Modu',
   'Light Mode': 'Açık Mod',
