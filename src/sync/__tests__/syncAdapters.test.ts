@@ -97,4 +97,61 @@ describe('iPad iCloud adapter', () => {
     await expect(a.readManifest()).rejects.toThrow(/not downloaded/);
     await expect(a.listRemotePdfs()).rejects.toThrow(/not downloaded/);
   });
+
+  it('distinguishes disabled MaliPDF app permission from disabled iCloud Drive and records diagnostics', async () => {
+    ipadWindow((msg) => {
+      setTimeout(() => g.window.__malipdfICloudResolve({
+        id: msg.id,
+        ok: true,
+        available: false,
+        hasIdentityToken: true,
+        diskCount: 0,
+        queryCount: 0,
+        gatherDone: false,
+        reason: 'container_disabled',
+      }), 0);
+    });
+    const a = new ICloudSyncAdapter();
+    await expect(a.connect()).rejects.toThrow(/Apps Syncing to iCloud Drive/);
+    expect(useSyncStore.getState().lastDiagnostics).toMatchObject({
+      bridgeReady: true,
+      hasIdentityToken: true,
+      available: false,
+      reason: 'container_disabled',
+    });
+  });
+
+  it('merges available device manifests when another device manifest is still downloading', async () => {
+    const manifestA = JSON.stringify({
+      version: 1,
+      updatedAt: 1000,
+      deviceId: 'dev-mac',
+      folders: [{ id: 'f1', name: 'Dersler', color: 'blue', parentId: null, scope: 'cloud', favorite: false, createdAt: 900, updatedAt: 900 }],
+      items: [],
+    });
+    const base64A = Buffer.from(manifestA, 'utf8').toString('base64');
+    ipadWindow((msg) => {
+      setTimeout(() => {
+        if (msg.op === 'list') {
+          g.window.__malipdfICloudResolve({
+            id: msg.id,
+            ok: true,
+            files: [
+              { name: 'sync-device-dev-mac.json', size: manifestA.length, updatedAt: 1000 },
+              { name: 'sync-device-dev-ipad.json', size: 100, updatedAt: 1001 },
+            ],
+          });
+        } else if (msg.op === 'read' && msg.name === 'sync-device-dev-mac.json') {
+          g.window.__malipdfICloudResolve({ id: msg.id, ok: true, data: base64A });
+        } else if (msg.op === 'read' && msg.name === 'sync-device-dev-ipad.json') {
+          g.window.__malipdfICloudResolve({ id: msg.id, ok: false, error: 'iCloud is still downloading sync-device-dev-ipad.json.' });
+        } else {
+          g.window.__malipdfICloudResolve({ id: msg.id, ok: true, data: null });
+        }
+      }, 0);
+    });
+    const a = new ICloudSyncAdapter();
+    const merged = await a.readManifest();
+    expect(merged?.folders.map((f) => f.name)).toEqual(['Dersler']);
+  });
 });

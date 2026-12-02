@@ -189,6 +189,8 @@ export function TabletLibrary() {
   const activeDoc = useDocumentStore((s) => (s.activeDocId ? s.documents.get(s.activeDocId) ?? null : null));
   const syncProvider = useSyncStore((s) => s.provider);
   const syncStatus = useSyncStore((s) => s.status);
+  const syncError = useSyncStore((s) => s.lastError);
+  const syncDiagnostics = useSyncStore((s) => s.lastDiagnostics);
   const syncFolderPath = useSyncStore((s) => s.folderPath);
   const cloudOnboardingSeen = useSyncStore((s) => s.cloudOnboardingSeen);
   const setCloudOnboardingSeen = useSyncStore((s) => s.setCloudOnboardingSeen);
@@ -1011,6 +1013,41 @@ export function TabletLibrary() {
           </div>
 
           <div className={styles.panelScroll}>
+            {storageScope === 'cloud' && (syncStatus === 'error' || syncError) && (
+              <div className={styles.syncAlertBanner} role="alert">
+                <div className={styles.syncAlertBody}>
+                  <Cloud size={18} className={styles.syncAlertIcon} />
+                  <div className={styles.syncAlertText}>
+                    <div className={styles.syncAlertTitle}>Cloud Sync Issue</div>
+                    <div className={styles.syncAlertDesc}>
+                      {syncError || 'Could not reach iCloud Drive.'}
+                    </div>
+                  </div>
+                </div>
+                <div className={styles.syncAlertActions}>
+                  <button
+                    type="button"
+                    className={styles.syncAlertBtn}
+                    disabled={syncStatus === 'syncing'}
+                    onClick={() => void syncNow().then((ok) => {
+                      if (ok) notifyUser('success', 'Sync completed');
+                    })}
+                  >
+                    <RefreshCw size={14} className={syncStatus === 'syncing' ? 'animate-spin' : undefined} />
+                    <span>Sync Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.syncAlertBtnGhost}
+                    onClick={() => setSettingsOpen(true)}
+                  >
+                    <Settings size={14} />
+                    <span>Settings</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* ── FOLDERS Section ── */}
             {visibleFolders.length > 0 && activeSection !== 'trash' && activeSection !== 'recent' && (
               <section className={styles.section}>
@@ -1104,17 +1141,43 @@ export function TabletLibrary() {
                         ? 'No favorites yet'
                         : searchQuery
                           ? 'No matching documents'
-                          : 'Your workspace is ready'}
+                          : storageScope === 'cloud' && syncStatus === 'syncing'
+                            ? 'Syncing documents…'
+                            : 'Your workspace is ready'}
                   </div>
                   <p className={styles.emptySubtitle}>
                     {activeSection === 'trash'
                       ? 'Deleted documents appear here so you can restore them anytime.'
                       : activeSection === 'favorites'
                         ? 'Tap the star on any document or folder to pin it here.'
-                        : 'Create a lined, grid, or Cornell notebook or import a PDF from Files to start annotating with Apple Pencil.'}
+                        : storageScope === 'cloud'
+                          ? 'Documents and folders created in Cloud mode sync automatically across your devices. Tap Sync Now if iCloud Drive is still downloading.'
+                          : 'Create a lined, grid, or Cornell notebook or import a PDF from Files to start annotating with Apple Pencil.'}
                   </p>
+                  {storageScope === 'cloud' && isIpadApp() && syncDiagnostics && (
+                    <div className={styles.syncDiagPill} data-no-translate>
+                      {`Bridge: ${syncDiagnostics.bridgeReady ? 'OK' : 'OFF'} · iCloud: ${syncDiagnostics.hasIdentityToken === false ? 'OFF' : syncDiagnostics.available ? 'OK' : 'OFF'} · Files: ${Math.max(syncDiagnostics.diskCount ?? 0, syncDiagnostics.queryCount ?? 0)}${syncDiagnostics.reason && syncDiagnostics.reason !== 'ok' ? ` · ${syncDiagnostics.reason}` : ''}`}
+                    </div>
+                  )}
                   {activeSection !== 'trash' && activeSection !== 'favorites' && !searchQuery && (
                     <div className={styles.emptyActions}>
+                      {storageScope === 'cloud' && (
+                        <button
+                          type="button"
+                          className={styles.secondaryActionBtn}
+                          disabled={syncStatus === 'syncing'}
+                          onClick={() => void syncNow().then((ok) => {
+                            if (ok) notifyUser('success', 'Sync completed');
+                            else {
+                              const err = useSyncStore.getState().lastError;
+                              if (err) notifyUser('error', err);
+                            }
+                          })}
+                        >
+                          <RefreshCw size={17} className={syncStatus === 'syncing' ? 'animate-spin' : undefined} />
+                          <span>Sync Now</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={styles.primaryActionBtn}
@@ -1763,6 +1826,12 @@ export function TabletLibrary() {
                   </div>
                 </div>
               </div>
+
+              {syncError && (
+                <div className={styles.cloudModalError} role="alert">
+                  {syncError}
+                </div>
+              )}
 
               <div className={styles.cloudModalFooter}>
                 <button

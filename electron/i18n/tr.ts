@@ -1139,6 +1139,18 @@ export const TR: Readonly<Record<string, string>> = {
     'Bu iPad’de iCloud Drive kapalı. Ayarlar › Apple Hesabı › iCloud bölümünden iCloud Drive’ı açın.',
   'iCloud Drive is turned off on this iPhone. Enable iCloud Drive in Settings › Apple Account › iCloud.':
     'Bu iPhone’da iCloud Drive kapalı. Ayarlar › Apple Hesabı › iCloud bölümünden iCloud Drive’ı açın.',
+  'MaliPDF iCloud Drive permission is off on this iPad. Enable MaliPDF in Settings › Apple Account › iCloud › Drive › Apps Syncing to iCloud Drive.':
+    'Bu iPad’de MaliPDF için iCloud Drive izni kapalı. Ayarlar › Apple Hesabı › iCloud › Drive › iCloud Drive ile Eşzamanlanan Uygulamalar bölümünden MaliPDF’i açın.',
+  'MaliPDF iCloud Drive permission is off on this iPhone. Enable MaliPDF in Settings › Apple Account › iCloud › Drive › Apps Syncing to iCloud Drive.':
+    'Bu iPhone’da MaliPDF için iCloud Drive izni kapalı. Ayarlar › Apple Hesabı › iCloud › Drive › iCloud Drive ile Eşzamanlanan Uygulamalar bölümünden MaliPDF’i açın.',
+  'iCloud Drive is turned off on this device. Enable iCloud Drive in Settings › Apple Account › iCloud.':
+    'Bu cihazda iCloud Drive kapalı. Ayarlar › Apple Hesabı › iCloud bölümünden iCloud Drive’ı açın.',
+  'MaliPDF iCloud Drive permission is turned off. Enable MaliPDF under Settings › Apple Account › iCloud › Drive › Apps Syncing to iCloud Drive.':
+    'MaliPDF için iCloud Drive izni kapalı. Ayarlar › Apple Hesabı › iCloud › Drive › iCloud Drive ile Eşzamanlanan Uygulamalar bölümünden MaliPDF’i açın.',
+  'Cloud Sync Issue': 'Bulut Senkronizasyonu Sorunu',
+  'Could not reach iCloud Drive.': 'iCloud Drive’a ulaşılamadı.',
+  'Documents and folders created in Cloud mode sync automatically across your devices. Tap Sync Now if iCloud Drive is still downloading.':
+    'Bulut modunda oluşturulan belge ve klasörler cihazlarınız arasında otomatik senkronize edilir. iCloud Drive hâlâ indiriyorsa Şimdi Senkronize Et’e dokunun.',
   'iCloud Drive sync needs the latest MaliPDF app on this iPad. Please update the app.':
     'iCloud Drive senkronizasyonu bu iPad’de en güncel MaliPDF sürümünü gerektirir. Lütfen uygulamayı güncelleyin.',
   'iCloud Drive sync needs the latest MaliPDF app on this iPhone. Please update the app.':

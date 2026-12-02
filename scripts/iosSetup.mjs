@@ -208,12 +208,27 @@ final class MaliPDFPencilHandler: NSObject, UIPencilInteractionDelegate {
         }
     }
 
+    private func resolveBridgeVC(from window: UIWindow?) -> (UIWindow, CAPBridgeViewController)? {
+        if let w = window, let vc = w.rootViewController as? CAPBridgeViewController {
+            return (w, vc)
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows {
+                if let vc = w.rootViewController as? CAPBridgeViewController {
+                    return (w, vc)
+                }
+            }
+        }
+        return nil
+    }
+
     func attach(to window: UIWindow?) {
-        guard let bridgeVC = window?.rootViewController as? CAPBridgeViewController,
+        guard let (resolvedWindow, bridgeVC) = resolveBridgeVC(from: window),
               let hostView = bridgeVC.view,
               let wv = bridgeVC.webView else { return }
         self.webView = wv
-        self.hostWindow = window
+        self.hostWindow = resolvedWindow
 
         // Hide the iOS/iPadOS status bar (clock, Wi-Fi, battery) using Capacitor's built-in API.
         bridgeVC.setStatusBarVisible(false)
@@ -333,8 +348,10 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
     private weak var attachedController: WKUserContentController?
     private let workQueue = DispatchQueue(label: "com.maliyildirimtr.malipdf.icloud", qos: .userInitiated, attributes: .concurrent)
     private var metadataQuery: NSMetadataQuery?
+    private var observingIdentity = false
     private let cacheLock = NSLock()
     private var queryFilesCache: [String: [String: Any]] = [:]
+    private var initialGatherDone = false
     private var notifyPending = false
 
     func attachWithRetry(windowProvider: @escaping () -> UIWindow?) {
@@ -350,17 +367,68 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
         }
     }
 
+    private func resolveBridgeVC(from window: UIWindow?) -> CAPBridgeViewController? {
+        if let vc = window?.rootViewController as? CAPBridgeViewController {
+            return vc
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows {
+                if let vc = w.rootViewController as? CAPBridgeViewController {
+                    return vc
+                }
+            }
+        }
+        return nil
+    }
+
     func attach(to window: UIWindow?) {
-        guard let bridgeVC = window?.rootViewController as? CAPBridgeViewController,
+        guard let bridgeVC = resolveBridgeVC(from: window),
               let wv = bridgeVC.webView else { return }
         self.webView = wv
         let controller = wv.configuration.userContentController
-        if attachedController !== controller {
+        let newlyAttached = attachedController !== controller
+        if newlyAttached {
             controller.removeScriptMessageHandler(forName: "malipdfICloud")
             controller.add(self, name: "malipdfICloud")
             attachedController = controller
         }
+        if !observingIdentity {
+            observingIdentity = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleUbiquityIdentityChanged),
+                name: NSNotification.Name.NSUbiquityIdentityDidChange,
+                object: nil
+            )
+        }
         startMetadataQueryIfNeeded()
+        if newlyAttached {
+            DispatchQueue.main.async {
+                wv.evaluateJavaScript(
+                    "window.dispatchEvent(new CustomEvent('malipdf:icloud-bridge-ready'))",
+                    completionHandler: nil
+                )
+            }
+        }
+    }
+
+    @objc private func handleUbiquityIdentityChanged() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if let existing = self.metadataQuery {
+                existing.stop()
+                NotificationCenter.default.removeObserver(self, name: .NSMetadataQueryDidFinishGathering, object: existing)
+                NotificationCenter.default.removeObserver(self, name: .NSMetadataQueryDidUpdate, object: existing)
+                self.metadataQuery = nil
+            }
+            self.cacheLock.lock()
+            self.queryFilesCache = [:]
+            self.initialGatherDone = false
+            self.cacheLock.unlock()
+            self.startMetadataQueryIfNeeded()
+            self.scheduleWebChangeEvent()
+        }
     }
 
     private func cleanUbiquitousName(_ raw: String) -> String? {
@@ -374,44 +442,63 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
         return raw.isEmpty ? nil : raw
     }
 
+    private func isInitialGatherDone() -> Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return initialGatherDone
+    }
+
     private func startMetadataQueryIfNeeded() {
-        DispatchQueue.main.async { [weak self] in
+        guard FileManager.default.ubiquityIdentityToken != nil else { return }
+        // Apple requires url(forUbiquityContainerIdentifier:) to complete BEFORE
+        // starting NSMetadataQuery, otherwise iPhone may report 0 items until restart.
+        workQueue.async { [weak self] in
             guard let self = self else { return }
-            guard FileManager.default.ubiquityIdentityToken != nil else { return }
-            self.workQueue.async { [weak self] in
-                _ = self?.docsDirectory()
-            }
-            if let existing = self.metadataQuery {
-                if !existing.isStarted {
-                    existing.start()
+            guard let docs = self.docsDirectory() else { return }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: docs)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                if let existing = self.metadataQuery {
+                    if !existing.isStarted {
+                        existing.start()
+                    }
+                    return
                 }
-                return
+                let query = NSMetadataQuery()
+                query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
+                query.predicate = NSPredicate(value: true)
+                query.notificationBatchingInterval = 0.25
+                NotificationCenter.default.addObserver(
+                    self,
+                    selector: #selector(self.handleMetadataQueryFinish(_:)),
+                    name: .NSMetadataQueryDidFinishGathering,
+                    object: query
+                )
+                NotificationCenter.default.addObserver(
+                    self,
+                    selector: #selector(self.handleMetadataQueryUpdate(_:)),
+                    name: .NSMetadataQueryDidUpdate,
+                    object: query
+                )
+                self.metadataQuery = query
+                query.start()
             }
-            let query = NSMetadataQuery()
-            query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
-            query.predicate = NSPredicate(value: true)
-            query.notificationBatchingInterval = 0.35
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(self.handleMetadataQueryUpdate(_:)),
-                name: .NSMetadataQueryDidFinishGathering,
-                object: query
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(self.handleMetadataQueryUpdate(_:)),
-                name: .NSMetadataQueryDidUpdate,
-                object: query
-            )
-            self.metadataQuery = query
-            query.start()
         }
+    }
+
+    @objc private func handleMetadataQueryFinish(_ notification: Notification) {
+        cacheLock.lock()
+        initialGatherDone = true
+        cacheLock.unlock()
+        handleMetadataQueryUpdate(notification)
     }
 
     @objc private func handleMetadataQueryUpdate(_ notification: Notification) {
         guard let query = metadataQuery else { return }
         query.disableUpdates()
         var fresh: [String: [String: Any]] = [:]
+        var jsonToDownload: [URL] = []
+        var pdfToDownload: [URL] = []
         let count = query.resultCount
         for idx in 0..<count {
             guard let item = query.result(at: idx) as? NSMetadataItem else { continue }
@@ -428,14 +515,26 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
             if dlStatus != NSMetadataUbiquitousItemDownloadingStatusCurrent,
                let itemURL = item.value(forAttribute: NSMetadataItemURLKey) as? URL {
                 let lower = cleanName.lowercased()
-                if lower.hasSuffix(".json") || lower.hasSuffix(".pdf") {
-                    workQueue.async {
-                        try? FileManager.default.startDownloadingUbiquitousItem(at: itemURL)
-                    }
+                if lower.hasSuffix(".json") {
+                    jsonToDownload.append(itemURL)
+                } else if lower.hasSuffix(".pdf") {
+                    pdfToDownload.append(itemURL)
                 }
             }
         }
         query.enableUpdates()
+
+        // Download JSON manifests first so iPhone sees folders & document list immediately.
+        if !jsonToDownload.isEmpty || !pdfToDownload.isEmpty {
+            workQueue.async {
+                for u in jsonToDownload {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: u)
+                }
+                for u in pdfToDownload {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: u)
+                }
+            }
+        }
 
         cacheLock.lock()
         queryFilesCache = fresh
@@ -472,7 +571,9 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
     }
 
     private func docsDirectory() -> URL? {
-        guard let root = FileManager.default.url(forUbiquityContainerIdentifier: Self.containerId) else {
+        let root = FileManager.default.url(forUbiquityContainerIdentifier: Self.containerId)
+            ?? FileManager.default.url(forUbiquityContainerIdentifier: nil)
+        guard let root = root else {
             return nil
         }
         let docs = root.appendingPathComponent("Documents", isDirectory: true)
@@ -480,6 +581,39 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
             try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
         }
         return docs
+    }
+
+    private func scanDiskEntries(in docs: URL, mergedByName: inout [String: [String: Any]]) throws {
+        var coordError: NSError?
+        var dirError: Error?
+        var listed: [URL] = []
+        NSFileCoordinator().coordinate(readingItemAt: docs, options: .withoutChanges, error: &coordError) { url in
+            do {
+                listed = try FileManager.default.contentsOfDirectory(
+                    at: url,
+                    includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .ubiquitousItemDownloadingStatusKey],
+                    options: []
+                )
+            } catch {
+                dirError = error
+            }
+        }
+        if let err = dirError {
+            throw err
+        }
+        for url in listed {
+            guard let fileName = self.cleanUbiquitousName(url.lastPathComponent) else { continue }
+            let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey])
+            if vals?.ubiquitousItemDownloadingStatus != .current {
+                let targetURL = docs.appendingPathComponent(fileName)
+                try? FileManager.default.startDownloadingUbiquitousItem(at: targetURL)
+            }
+            let size = vals?.fileSize ?? (mergedByName[fileName]?["size"] as? Int ?? 0)
+            let mtime = vals?.contentModificationDate != nil
+                ? Int((vals!.contentModificationDate!.timeIntervalSince1970) * 1000)
+                : (mergedByName[fileName]?["updatedAt"] as? Int ?? Int(Date().timeIntervalSince1970 * 1000))
+            mergedByName[fileName] = ["name": fileName, "size": size, "updatedAt": mtime]
+        }
     }
 
     private func safeFileURL(in docs: URL, name: String) -> URL? {
@@ -512,32 +646,55 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
 
         workQueue.async { [weak self] in
             guard let self = self else { return }
+            let hasToken = FileManager.default.ubiquityIdentityToken != nil
             let docs = self.docsDirectory()
 
             if op == "status" {
                 if docs != nil {
                     self.startMetadataQueryIfNeeded()
                 }
-                self.reply(id: id, payload: ["ok": true, "available": docs != nil])
+                let diskCount: Int = {
+                    guard let d = docs,
+                          let items = try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil, options: []) else {
+                        return 0
+                    }
+                    return items.compactMap { self.cleanUbiquitousName($0.lastPathComponent) }.count
+                }()
+                let queryCount = self.snapshotQueryFiles().count
+                let reason: String
+                if !hasToken {
+                    reason = "no_identity_token"
+                } else if docs == nil {
+                    reason = "container_disabled"
+                } else {
+                    reason = "ok"
+                }
+                self.reply(id: id, payload: [
+                    "ok": true,
+                    "available": docs != nil,
+                    "hasIdentityToken": hasToken,
+                    "diskCount": diskCount,
+                    "queryCount": queryCount,
+                    "gatherDone": self.isInitialGatherDone(),
+                    "reason": reason
+                ])
                 return
             }
 
             guard let docs = docs else {
-                self.reply(id: id, payload: ["ok": false, "error": "iCloud Drive is unavailable on this device."])
+                let errMsg = !hasToken
+                    ? "iCloud Drive is turned off on this device. Enable iCloud Drive in Settings › Apple Account › iCloud."
+                    : "MaliPDF iCloud Drive permission is turned off. Enable MaliPDF under Settings › Apple Account › iCloud › Drive › Apps Syncing to iCloud Drive."
+                self.reply(id: id, payload: ["ok": false, "error": errMsg])
                 return
             }
 
             switch op {
             case "list":
+                self.startMetadataQueryIfNeeded()
                 var mergedByName = self.snapshotQueryFiles()
-                // A listing failure must be an error, not an empty folder.
-                let listed: [URL]
                 do {
-                    listed = try FileManager.default.contentsOfDirectory(
-                        at: docs,
-                        includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .ubiquitousItemDownloadingStatusKey],
-                        options: []
-                    )
+                    try self.scanDiskEntries(in: docs, mergedByName: &mergedByName)
                 } catch {
                     if !mergedByName.isEmpty {
                         self.reply(id: id, payload: ["ok": true, "files": Array(mergedByName.values)])
@@ -546,18 +703,19 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
                     }
                     return
                 }
-                for url in listed {
-                    guard let fileName = self.cleanUbiquitousName(url.lastPathComponent) else { continue }
-                    let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey])
-                    if vals?.ubiquitousItemDownloadingStatus != .current {
-                        let targetURL = docs.appendingPathComponent(fileName)
-                        try? FileManager.default.startDownloadingUbiquitousItem(at: targetURL)
+                // On cold start on iPhone, wait briefly for NSMetadataQuery's initial gather
+                // before declaring the iCloud Drive folder empty!
+                if mergedByName.isEmpty && !self.isInitialGatherDone() {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: docs)
+                    for _ in 0..<20 {
+                        Thread.sleep(forTimeInterval: 0.15)
+                        let freshQuery = self.snapshotQueryFiles()
+                        if !freshQuery.isEmpty || self.isInitialGatherDone() {
+                            for (k, v) in freshQuery { mergedByName[k] = v }
+                            break
+                        }
                     }
-                    let size = vals?.fileSize ?? (mergedByName[fileName]?["size"] as? Int ?? 0)
-                    let mtime = vals?.contentModificationDate != nil
-                        ? Int((vals!.contentModificationDate!.timeIntervalSince1970) * 1000)
-                        : (mergedByName[fileName]?["updatedAt"] as? Int ?? Int(Date().timeIntervalSince1970 * 1000))
-                    mergedByName[fileName] = ["name": fileName, "size": size, "updatedAt": mtime]
+                    try? self.scanDiskEntries(in: docs, mergedByName: &mergedByName)
                 }
                 self.reply(id: id, payload: ["ok": true, "files": Array(mergedByName.values)])
 
@@ -583,10 +741,13 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
                 // promotes bird's download to immediate user-initiated priority even when only a .icloud
                 // placeholder exists on disk!
                 try? fm.startDownloadingUbiquitousItem(at: fileURL)
+                if isPlaceholderPresent {
+                    try? fm.startDownloadingUbiquitousItem(at: placeholder)
+                }
 
                 let initialVals = try? fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
                 if isPlaceholderPresent || (initialVals?.ubiquitousItemDownloadingStatus != nil && initialVals?.ubiquitousItemDownloadingStatus != .current) {
-                    for _ in 0..<25 {
+                    for _ in 0..<50 {
                         fileURL.removeCachedResourceValue(forKey: .ubiquitousItemDownloadingStatusKey)
                         let vals = try? fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
                         if fm.fileExists(atPath: fileURL.path) && vals?.ubiquitousItemDownloadingStatus == .current {
@@ -608,6 +769,12 @@ final class MaliPDFiCloudBridge: NSObject, WKScriptMessageHandler {
                 var fileData: Data?
                 NSFileCoordinator().coordinate(readingItemAt: fileURL, options: [], error: &coordError) { url in
                     fileData = try? Data(contentsOf: url)
+                }
+                if fileData == nil && (fm.fileExists(atPath: placeholder.path) || knownInQuery) {
+                    Thread.sleep(forTimeInterval: 0.5)
+                    NSFileCoordinator().coordinate(readingItemAt: fileURL, options: [], error: &coordError) { url in
+                        fileData = try? Data(contentsOf: url)
+                    }
                 }
                 if let data = fileData {
                     self.reply(id: id, payload: ["ok": true, "data": data.base64EncodedString()])

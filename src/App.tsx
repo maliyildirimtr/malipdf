@@ -326,7 +326,11 @@ export default function App() {
     const onIosICloudChanged = () => {
       if (!useUIStore.getState().isDrawing) scheduleAutoSync(250);
     };
+    const onIosBridgeReady = () => {
+      scheduleAutoSync(150);
+    };
     window.addEventListener('malipdf:icloud-changed', onIosICloudChanged);
+    window.addEventListener('malipdf:icloud-bridge-ready', onIosBridgeReady);
     const liveInterval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (useUIStore.getState().isDrawing) return;
@@ -336,6 +340,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('malipdf:icloud-changed', onIosICloudChanged);
+      window.removeEventListener('malipdf:icloud-bridge-ready', onIosBridgeReady);
       stopNative();
       stopDesktopWatch();
       clearInterval(liveInterval);

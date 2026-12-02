@@ -22,6 +22,7 @@ export function SyncSettingsSection() {
     autoSync,
     lastSyncedAt,
     lastError,
+    lastDiagnostics,
     stats,
     folderPath,
     setAutoSync,
@@ -111,6 +112,11 @@ export function SyncSettingsSection() {
       </div>
 
       {lastError && <div className={styles.errorBox}>{lastError}</div>}
+      {isIpadApp() && lastDiagnostics && (
+        <div className={styles.pathBadge} data-no-translate>
+          {`iCloud Bridge: ${lastDiagnostics.bridgeReady ? 'OK' : 'OFF'} · Account: ${lastDiagnostics.hasIdentityToken === false ? 'OFF' : 'OK'} · Container: ${lastDiagnostics.available ? 'OK' : 'OFF'} · Remote: ${Math.max(lastDiagnostics.diskCount ?? 0, lastDiagnostics.queryCount ?? 0)}${lastDiagnostics.reason && lastDiagnostics.reason !== 'ok' ? ` (${lastDiagnostics.reason})` : ''}`}
+        </div>
+      )}
 
       {/* Migration toggle when switching providers */}
       <label className={styles.migrateRow}>

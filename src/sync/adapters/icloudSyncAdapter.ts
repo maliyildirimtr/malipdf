@@ -30,11 +30,20 @@ const icloudOffMessage = () =>
   isIphoneDevice()
     ? 'iCloud Drive is turned off on this iPhone. Enable iCloud Drive in Settings › Apple Account › iCloud.'
     : 'iCloud Drive is turned off on this iPad. Enable iCloud Drive in Settings › Apple Account › iCloud.';
+const icloudAppDisabledMessage = () =>
+  isIphoneDevice()
+    ? 'MaliPDF iCloud Drive permission is off on this iPhone. Enable MaliPDF in Settings › Apple Account › iCloud › Drive › Apps Syncing to iCloud Drive.'
+    : 'MaliPDF iCloud Drive permission is off on this iPad. Enable MaliPDF in Settings › Apple Account › iCloud › Drive › Apps Syncing to iCloud Drive.';
 
 interface NativeICloudReply {
   id: string;
   ok: boolean;
   available?: boolean;
+  hasIdentityToken?: boolean;
+  diskCount?: number;
+  queryCount?: number;
+  gatherDone?: boolean;
+  reason?: string;
   files?: RemoteFileEntry[];
   data?: string | null;
   error?: string;
@@ -57,8 +66,6 @@ function hasNativeICloudBridge(): boolean {
   return Boolean((window as WebKitWindow).webkit?.messageHandlers?.malipdfICloud);
 }
 
-let bridgeWaitedOnce = false;
-
 async function ensureNativeICloudBridge(): Promise<boolean> {
   if (hasNativeICloudBridge()) return true;
   if (typeof window === 'undefined') return false;
@@ -66,9 +73,8 @@ async function ensureNativeICloudBridge(): Promise<boolean> {
     (globalThis as { process?: { env?: { VITEST?: string; NODE_ENV?: string } } }).process?.env?.VITEST
     || (typeof import.meta !== 'undefined' && (import.meta as { env?: { MODE?: string } }).env?.MODE === 'test'),
   );
-  if (isTest || bridgeWaitedOnce) return false;
-  bridgeWaitedOnce = true;
-  for (let i = 0; i < 10; i++) {
+  if (isTest) return false;
+  for (let i = 0; i < 8; i++) {
     await new Promise((r) => setTimeout(r, 120));
     if (hasNativeICloudBridge()) return true;
   }
@@ -80,6 +86,12 @@ async function callNativeICloud(op: string, extra?: Record<string, unknown>): Pr
   const win = window as WebKitWindow;
   const handler = win.webkit?.messageHandlers?.malipdfICloud;
   if (!handler) {
+    useSyncStore.getState().setDiagnostics({
+      bridgeReady: false,
+      available: false,
+      reason: 'no_bridge',
+      checkedAt: Date.now(),
+    });
     return Promise.reject(new Error(noBridgeMessage()));
   }
   if (!win.__malipdfICloudResolve) {
@@ -95,12 +107,25 @@ async function callNativeICloud(op: string, extra?: Record<string, unknown>): Pr
   return new Promise<NativeICloudReply>((resolve, reject) => {
     const timer = setTimeout(() => {
       if (pendingNative.delete(id)) reject(new Error('iCloud request timed out.'));
-    }, 35000);
+    }, 45000);
     pendingNative.set(id, {
       resolve: (r) => { clearTimeout(timer); resolve(r); },
       reject: (e) => { clearTimeout(timer); reject(e); },
     });
     handler.postMessage({ id, op, ...extra });
+  });
+}
+
+function recordNativeStatusDiagnostics(res: NativeICloudReply): void {
+  useSyncStore.getState().setDiagnostics({
+    bridgeReady: true,
+    available: Boolean(res.available),
+    hasIdentityToken: res.hasIdentityToken,
+    diskCount: res.diskCount,
+    queryCount: res.queryCount,
+    gatherDone: res.gatherDone,
+    reason: res.reason,
+    checkedAt: Date.now(),
   });
 }
 
@@ -129,9 +154,18 @@ export class ICloudSyncAdapter implements SyncAdapter {
 
   async isAvailable(): Promise<boolean> {
     if (isIpadApp()) {
-      if (!(await ensureNativeICloudBridge())) return false;
+      if (!(await ensureNativeICloudBridge())) {
+        useSyncStore.getState().setDiagnostics({
+          bridgeReady: false,
+          available: false,
+          reason: 'no_bridge',
+          checkedAt: Date.now(),
+        });
+        return false;
+      }
       try {
         const res = await callNativeICloud('status');
+        recordNativeStatusDiagnostics(res);
         return Boolean(res.available);
       } catch {
         return false;
@@ -152,7 +186,11 @@ export class ICloudSyncAdapter implements SyncAdapter {
     if (isIpadApp()) {
       if (!(await ensureNativeICloudBridge())) throw new Error(noBridgeMessage());
       const res = await callNativeICloud('status');
+      recordNativeStatusDiagnostics(res);
       if (!res.available) {
+        if (res.reason === 'container_disabled' || res.hasIdentityToken === true) {
+          throw new Error(icloudAppDisabledMessage());
+        }
         throw new Error(icloudOffMessage());
       }
       return true;
@@ -202,6 +240,7 @@ export class ICloudSyncAdapter implements SyncAdapter {
     const manifestNames = Array.from(new Set([...listedNames, LEGACY_MANIFEST_NAME]));
 
     const manifests: SyncManifest[] = [];
+    let firstError: unknown = null;
     for (const name of manifestNames) {
       try {
         const bytes = await this.readRawFile(name);
@@ -210,8 +249,18 @@ export class ICloudSyncAdapter implements SyncAdapter {
       } catch (err) {
         // Never block per-device manifests if only the retired legacy library-sync.json is damaged
         if (hasPerDevice && name.toLowerCase() === LEGACY_MANIFEST_NAME) continue;
-        throw err;
+        if (!firstError) firstError = err;
       }
+    }
+    if (manifests.length === 0 && firstError) {
+      throw firstError;
+    }
+    // If at least one device manifest succeeded while another is still downloading
+    // over cellular, merge what arrived now and let iCloud's update event pull the rest.
+    if (firstError && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('malipdf:icloud-changed'));
+      }, 2500);
     }
     return mergeSyncManifests(manifests);
   }

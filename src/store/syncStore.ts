@@ -9,6 +9,17 @@ export interface SyncStats {
   conflicts: number;
 }
 
+export interface SyncDiagnostics {
+  bridgeReady: boolean;
+  hasIdentityToken?: boolean;
+  available?: boolean;
+  diskCount?: number;
+  queryCount?: number;
+  gatherDone?: boolean;
+  reason?: string;
+  checkedAt: number;
+}
+
 interface SyncStoreState {
   deviceId: string;
   provider: SyncProviderId;
@@ -16,6 +27,7 @@ interface SyncStoreState {
   autoSync: boolean;
   lastSyncedAt: number | null;
   lastError: string | null;
+  lastDiagnostics: SyncDiagnostics | null;
   stats: SyncStats;
 
   /** Desktop Folder / Cloud Drive local folder path (Mac & Windows). */
@@ -38,6 +50,7 @@ interface SyncStoreState {
 
   setProvider: (provider: SyncProviderId) => void;
   setStatus: (status: SyncStatus, error?: string | null) => void;
+  setDiagnostics: (diagnostics: SyncDiagnostics | null) => void;
   setAutoSync: (enabled: boolean) => void;
   setFolderPath: (path: string | null) => void;
   setGoogleClientId: (clientId: string) => void;
@@ -65,6 +78,7 @@ export const useSyncStore = create<SyncStoreState>()(
       autoSync: true,
       lastSyncedAt: null,
       lastError: null,
+      lastDiagnostics: null,
       stats: { uploaded: 0, downloaded: 0, conflicts: 0 },
       folderPath: null,
       googleClientId: '',
@@ -78,6 +92,7 @@ export const useSyncStore = create<SyncStoreState>()(
 
       setProvider: (provider) => set({ provider, lastError: null }),
       setStatus: (status, error = null) => set({ status, lastError: error }),
+      setDiagnostics: (lastDiagnostics) => set({ lastDiagnostics }),
       setAutoSync: (autoSync) => set({ autoSync }),
       setFolderPath: (folderPath) => set({ folderPath }),
       setGoogleClientId: (googleClientId) => set({ googleClientId: googleClientId.trim() }),
