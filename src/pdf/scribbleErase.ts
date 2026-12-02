@@ -1,9 +1,10 @@
 /**
  * Scribble-to-Erase gesture detector (ultra-strict).
  *
- * Only triggers on a deliberate, energetic back-and-forth scratch-out directly
- * ON TOP of existing annotations — never on cursive handwriting, loops, or
- * writing right next to an existing word.
+ * Only triggers on a deliberate, energetic multi-pass scratch-out (≥ 6 linear
+ * passes / ≥ 5 sharp ~180° reversals retracing the exact same span with high
+ * path density) directly ON TOP of existing annotations — never on small marks,
+ * single lines, cursive handwriting, loops, or writing over existing text.
  */
 
 import type { Annotation, InputPoint, PdfPoint, PdfRect } from '../types/annotations';
@@ -22,11 +23,11 @@ interface PassSpan {
 
 /**
  * Returns true ONLY when the screen-space pen stroke is an unmistakable
- * deliberate back-and-forth scribble (≥ 5 linear passes / ≥ 4 sharp ~180°
+ * deliberate back-and-forth scribble (≥ 6 linear passes / ≥ 5 sharp ~180°
  * reversals retracing the exact same span with high path density).
  */
 export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean {
-  if (screenPoints.length < 14) return false;
+  if (screenPoints.length < 24) return false;
 
   // 1. Resample out micro-jitter (< 7px steps)
   const pts: { x: number; y: number }[] = [{ x: screenPoints[0].x, y: screenPoints[0].y }];
@@ -42,7 +43,7 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
   if (Math.hypot(lastRaw.x - lastKept.x, lastRaw.y - lastKept.y) >= 2) {
     pts.push({ x: lastRaw.x, y: lastRaw.y });
   }
-  if (pts.length < 10) return false;
+  if (pts.length < 16) return false;
 
   // 2. Overall bounding box & path length
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -58,11 +59,11 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
     }
   }
   const diag = Math.hypot(maxX - minX, maxY - minY);
-  // Require substantial scratch-out travel & high retrace density (≥ 3.1x diagonal)
-  if (totalLen < 160 || diag < 26) return false;
-  if (totalLen / diag < 3.1) return false;
+  // Require substantial scratch-out travel & very high retrace density (≥ 4.6x diagonal)
+  if (totalLen < 340 || diag < 44) return false;
+  if (totalLen / diag < 4.6) return false;
 
-  // 3. Segment the stroke into sharp back-and-forth passes (>= 130° reversals)
+  // 3. Segment the stroke into sharp back-and-forth passes (>= 147° reversals)
   const passes: PassSpan[] = [];
   let passStartIdx = 0;
   let passLen = 0;
@@ -77,7 +78,7 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
     const dx = end.x - start.x;
     const dy = end.y - start.y;
     const net = Math.hypot(dx, dy);
-    if (net >= 18) {
+    if (net >= 36) {
       passes.push({
         start,
         end,
@@ -105,7 +106,7 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
       const netDx = b.x - pts[passStartIdx].x;
       const netDy = b.y - pts[passStartIdx].y;
       const net = Math.hypot(netDx, netDy);
-      if (net >= 16) {
+      if (net >= 24) {
         passDirX = netDx / net;
         passDirY = netDy / net;
         hasDir = true;
@@ -114,8 +115,8 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
     }
 
     const dot = ux * passDirX + uy * passDirY;
-    // Sharp reversal >= ~130° against current pass direction
-    if (dot <= -0.64) {
+    // Sharp reversal >= ~147° against current pass direction (rejects 'm', 'w', 'z' angles)
+    if (dot <= -0.84) {
       finalizePass(i - 1);
       passStartIdx = i - 1;
       passLen = step;
@@ -127,7 +128,7 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
       const netDx = b.x - pts[passStartIdx].x;
       const netDy = b.y - pts[passStartIdx].y;
       const net = Math.hypot(netDx, netDy);
-      if (net >= 18) {
+      if (net >= 30) {
         passDirX = netDx / net;
         passDirY = netDy / net;
       }
@@ -135,12 +136,12 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
   }
   finalizePass(pts.length - 1);
 
-  // Need at least 5 deliberate passes (4 sharp back-and-forth reversals: -> <- -> <- ->)
-  if (passes.length < 5) return false;
+  // Need at least 6 deliberate passes (5 sharp back-and-forth reversals: -> <- -> <- -> <-)
+  if (passes.length < 6) return false;
 
-  // 4. Passes in a scratch-out are mostly straight (not round cursive loops like 'e','o','8')
-  const straightPasses = passes.filter((p) => p.net / Math.max(1, p.length) >= 0.72);
-  if (straightPasses.length < 4) return false;
+  // 4. Passes in a scratch-out are straight (not round cursive loops like 'e','o','8')
+  const straightPasses = passes.filter((p) => p.net / Math.max(1, p.length) >= 0.80);
+  if (straightPasses.length < 5) return false;
 
   // 5. Retrace overlap along the dominant axis of the longest pass
   let dominant = passes[0];
@@ -150,14 +151,23 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
   const ax = dominant.dirX;
   const ay = dominant.dirY;
 
-  // Opposite-direction alignment: consecutive passes must run roughly parallel/antiparallel
+  // Consecutive passes must genuinely alternate opposite directions along the same axis
   let alignedPasses = 0;
   for (const pass of passes) {
-    if (Math.abs(pass.dirX * ax + pass.dirY * ay) >= 0.72) {
+    if (Math.abs(pass.dirX * ax + pass.dirY * ay) >= 0.80) {
       alignedPasses++;
     }
   }
-  if (alignedPasses < 4) return false;
+  if (alignedPasses < 5) return false;
+
+  let alternatingReversals = 0;
+  for (let i = 0; i < passes.length - 1; i++) {
+    const antiDot = passes[i].dirX * passes[i + 1].dirX + passes[i].dirY * passes[i + 1].dirY;
+    if (antiDot <= -0.75) {
+      alternatingReversals++;
+    }
+  }
+  if (alternatingReversals < 4) return false;
 
   const intervals = passes.map((pass) => {
     let lo = Infinity;
@@ -178,18 +188,18 @@ export function isScribbleGesture(screenPoints: readonly InputPoint[]): boolean 
 
   let adjacentOverlaps = 0;
   for (let i = 0; i < intervals.length - 1; i++) {
-    if (overlapRatio(intervals[i], intervals[i + 1]) >= 0.55) {
+    if (overlapRatio(intervals[i], intervals[i + 1]) >= 0.60) {
       adjacentOverlaps++;
     }
   }
   let skipOverlaps = 0;
   for (let i = 0; i < intervals.length - 2; i++) {
-    if (overlapRatio(intervals[i], intervals[i + 2]) >= 0.45) {
+    if (overlapRatio(intervals[i], intervals[i + 2]) >= 0.52) {
       skipOverlaps++;
     }
   }
 
-  return adjacentOverlaps >= 3 && skipOverlaps >= 2;
+  return adjacentOverlaps >= 4 && skipOverlaps >= 3;
 }
 
 function rectIntersectionArea(a: PdfRect, b: PdfRect): number {
@@ -199,16 +209,16 @@ function rectIntersectionArea(a: PdfRect, b: PdfRect): number {
 }
 
 /**
- * Finds annotations genuinely scribbled OVER (not merely brushed at the edge).
- * Requires tight contact + multiple scribble crossings so writing right next to
- * an existing word NEVER accidentally erases the neighbor.
+ * Finds annotations genuinely scribbled OVER (not merely crossed once or twice).
+ * Requires tight contact + >= 4 distinct scribble crossings so a small line or
+ * writing on top of existing text NEVER accidentally erases underlying ink.
  */
 export function findScribbleTargets(
   scribblePdfPoints: readonly PdfPoint[],
   annotations: readonly Annotation[],
   padPdf: number,
 ): Annotation[] {
-  if (scribblePdfPoints.length < 4 || annotations.length === 0) return [];
+  if (scribblePdfPoints.length < 6 || annotations.length === 0) return [];
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of scribblePdfPoints) {
@@ -225,17 +235,17 @@ export function findScribbleTargets(
   };
 
   // Tight touch tolerance (never reach across gaps into neighboring words)
-  const pad = Math.max(2, Math.min(5, padPdf));
+  const pad = Math.max(1.5, Math.min(3.5, padPdf));
 
   // Sample points along the scribble polyline with index tracking so we can
-  // verify multiple distinct crossings rather than a single edge graze.
+  // verify multiple distinct back-and-forth crossings rather than a light overlap.
   const samples: PdfPoint[] = [scribblePdfPoints[0]];
-  const stepSpacing = 4;
+  const stepSpacing = 3;
   for (let i = 1; i < scribblePdfPoints.length; i++) {
     const a = scribblePdfPoints[i - 1];
     const b = scribblePdfPoints[i];
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    const steps = Math.max(1, Math.min(20, Math.ceil(dist / stepSpacing)));
+    const steps = Math.max(1, Math.min(28, Math.ceil(dist / stepSpacing)));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       samples.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
@@ -269,11 +279,10 @@ export function findScribbleTargets(
       }
     }
 
-    // Require either >= 2 distinct scribble passes crossing the annotation, OR
-    // substantial coverage inside the scribble box (>= 35% of the annotation's bbox).
     const annArea = Math.max(1, annBounds.width * annBounds.height);
     const coverage = interArea / annArea;
-    if (crossingClusters >= 2 || (hitCount >= 4 && coverage >= 0.35)) {
+    // Must cross back and forth over the target at least 4 separate times (or >= 3 passes engulfing >= 65% of a small dot/mark)
+    if (crossingClusters >= 4 || (crossingClusters >= 3 && hitCount >= 8 && coverage >= 0.65)) {
       hits.push(ann);
     }
   }

@@ -160,6 +160,9 @@ export function SettingsDialog() {
               <Row label="Hold to shape" hint="Hold the pen still at the end of a line to turn it into a clean shape.">
                 <Toggle label="Hold to shape" checked={t.pen.holdToShape ?? false} onChange={(holdToShape) => pen({ holdToShape })} />
               </Row>
+              <Row label="Scribble to Erase" hint="Scratch back and forth densely over ink to erase it.">
+                <Toggle label="Scribble to Erase" checked={t.pen.scribbleToErase !== false} onChange={(scribbleToErase) => pen({ scribbleToErase })} />
+              </Row>
               <Row label="Ink to shape" hint="Every finished stroke that looks like a shape becomes one.">
                 <Toggle label="Ink to shape" checked={t.pen.inkToShape ?? false} onChange={(inkToShape) => pen({ inkToShape })} />
               </Row>
@@ -171,6 +174,12 @@ export function SettingsDialog() {
               <Row label="Erases">
                 <Segmented label="Eraser mode" value={t.eraser.mode} onChange={(mode) => ui.updateEraserOptions({ mode })}
                   options={[{ value: 'stroke', label: 'Part of a line' }, { value: 'object', label: 'Whole objects' }]} />
+              </Row>
+              <Row label="Return to Previous Tool" hint="Switch back to the previous tool automatically after erasing.">
+                <Toggle label="Return to Previous Tool" checked={t.eraser.returnToPreviousTool ?? false} onChange={(returnToPreviousTool) => ui.updateEraserOptions({ returnToPreviousTool })} />
+              </Row>
+              <Row label="Scribble to Erase" hint="Also available when writing with the pen.">
+                <Toggle label="Scribble to Erase" checked={t.pen.scribbleToErase !== false} onChange={(scribbleToErase) => pen({ scribbleToErase })} />
               </Row>
             </section>
           )}

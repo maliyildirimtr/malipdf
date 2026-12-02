@@ -1176,6 +1176,22 @@ export const TR: Readonly<Record<string, string>> = {
     'Kapalıyken belgeler sade okuma ve önizleme modunda açılır.',
   'Edit PDF': 'Düzenle',
   'Preview Mode': 'Önizleme Modu',
+  Triangle: 'Üçgen',
+  Diamond: 'Eşkenar Dörtgen',
+  'Rounded Rectangle': 'Yuvarlatılmış Dikdörtgen',
+  'Stroke Color': 'Çizgi Rengi',
+  'Fill Color': 'İç Dolgu',
+  'No Fill': 'Dolgu Yok',
+  'Custom fill color': 'Özel iç dolgu rengi',
+  'Return to Previous Tool': 'Önceki Araca Dön',
+  'Switch back automatically after erasing': 'Sildikten sonra önceki araca otomatik dön',
+  'Switch back to the previous tool automatically after erasing.': 'Silme işleminden sonra önceki araca otomatik döner.',
+  'Auto-Return': 'Önceki Araç',
+  'Scribble Erase': 'Karalayarak Sil',
+  'Scratch back and forth densely over ink to erase it.': 'Mürekkebi silmek için üzerinde sıkça ileri geri karalayın.',
+  'Scratch back and forth densely to erase': 'Silmek için üzerinde sıkça ileri geri karalayın',
+  'Scratch back and forth with the pen to erase': 'Kalemle sıkça karalayarak sil',
+  'Also available when writing with the pen.': 'Kalemle yazarken de geçerlidir.',
 };
 
 type Pattern = readonly [RegExp, (...groups: string[]) => string];

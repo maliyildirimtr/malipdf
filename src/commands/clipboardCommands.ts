@@ -211,18 +211,69 @@ export function deleteSelection(): boolean {
   return true;
 }
 
-/** Recolor all colorable annotations in the active selection as one undoable step. */
-export function recolorSelection(color: string): boolean {
+export interface SelectionStylePatch {
+  color?: string;
+  fillColor?: string;
+  strokeWidth?: number;
+  width?: number;
+  opacity?: number;
+}
+
+/** Update stroke color, fill color, thickness, or opacity of selected annotations in one undoable step. */
+export function styleSelection(patch: SelectionStylePatch): boolean {
   const context = getActiveSelection();
   if (!context) return false;
   const { identity, pageIndex, annotations } = context;
   const annotationStore = useAnnotationStore.getState();
   const actions: HistoryActionDraft[] = [];
   const now = Date.now();
+
   for (const ann of annotations) {
-    if (!('color' in ann)) continue;
+    const next = structuredClone(ann) as unknown as Record<string, unknown>;
+    let changed = false;
+
+    if (patch.color !== undefined && 'color' in ann && ann.type !== 'image') {
+      if (next.color !== patch.color) {
+        next.color = patch.color;
+        changed = true;
+      }
+    }
+    if (patch.fillColor !== undefined && (ann.type === 'freeform' || (ann.type === 'shape' && ann.shapeKind !== 'line' && ann.shapeKind !== 'arrow'))) {
+      if (next.fillColor !== patch.fillColor) {
+        next.fillColor = patch.fillColor;
+        changed = true;
+      }
+    }
+    if (patch.strokeWidth !== undefined) {
+      if (ann.type === 'shape' || ann.type === 'freeform' || ann.type === 'measure') {
+        if (next.strokeWidth !== patch.strokeWidth) {
+          next.strokeWidth = patch.strokeWidth;
+          changed = true;
+        }
+      } else if (ann.type === 'stroke' || ann.type === 'highlight') {
+        if (next.width !== patch.strokeWidth) {
+          next.width = patch.strokeWidth;
+          changed = true;
+        }
+      }
+    }
+    if (patch.width !== undefined && (ann.type === 'stroke' || ann.type === 'highlight')) {
+      if (next.width !== patch.width) {
+        next.width = patch.width;
+        changed = true;
+      }
+    }
+    if (patch.opacity !== undefined && 'opacity' in ann) {
+      if (next.opacity !== patch.opacity) {
+        next.opacity = patch.opacity;
+        changed = true;
+      }
+    }
+
+    if (!changed) continue;
+    next.updatedAt = now;
     const before = structuredClone(ann);
-    const after = { ...structuredClone(ann), color, updatedAt: now } as Annotation;
+    const after = next as unknown as Annotation;
     annotationStore.replaceAnnotation(identity.docId, pageIndex, after);
     actions.push({
       type: 'UPDATE_ANNOTATION',
@@ -233,9 +284,15 @@ export function recolorSelection(color: string): boolean {
       after,
     });
   }
+
   if (actions.length === 0) return false;
   useHistoryStore.getState().push(actions.length === 1 ? actions[0] : makeBatchAction(identity.docId, actions));
   return true;
+}
+
+/** Recolor all colorable annotations in the active selection as one undoable step. */
+export function recolorSelection(color: string): boolean {
+  return styleSelection({ color });
 }
 
 /**

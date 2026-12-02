@@ -553,7 +553,12 @@ export function TabletLibrary() {
     }
     setStorageScope('cloud');
     setDrawerOpen(false);
-    void syncNow();
+    void syncNow().then((ok) => {
+      if (!ok) {
+        const err = useSyncStore.getState().lastError;
+        if (err) notifyUser('error', err);
+      }
+    });
   };
 
   const handleTransferToScope = async (
@@ -911,7 +916,13 @@ export function TabletLibrary() {
                 title="Refresh"
                 onClick={() => {
                   if (storageScope === 'cloud' && syncProvider !== 'local') {
-                    void syncNow().then(() => refresh());
+                    void syncNow().then((ok) => {
+                      if (!ok) {
+                        const err = useSyncStore.getState().lastError;
+                        if (err) notifyUser('error', err);
+                      }
+                      return refresh();
+                    });
                   } else {
                     void refresh();
                   }

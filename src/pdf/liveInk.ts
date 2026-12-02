@@ -464,18 +464,19 @@ export class LiveInkBuilder {
 }
 
 /**
- * A 2D context in low-latency mode (`desynchronized`) when the browser offers
- * it, else a normal one. Must be the first getContext() call on the canvas.
- * Set localStorage "malipdf.ink.lowLatency" to "off" to opt out.
+ * Returns a hardware-accelerated anti-aliased 2D context by default.
+ * Note: WebKit's `desynchronized: true` front-buffer path disables MSAA,
+ * causing stair-stepped/pixelated ink edges while drawing that only sharpen
+ * after a later repaint; therefore `desynchronized` is opt-in ("on") only.
  */
 export function lowLatencyContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
-  let allowed = true;
+  let optInLowLatency = false;
   try {
-    allowed = globalThis.localStorage?.getItem('malipdf.ink.lowLatency') !== 'off';
+    optInLowLatency = globalThis.localStorage?.getItem('malipdf.ink.lowLatency') === 'on';
   } catch {
-    // storage blocked: keep the default
+    // storage blocked: keep anti-aliased default
   }
-  if (allowed) {
+  if (optInLowLatency) {
     try {
       const ctx = canvas.getContext('2d', { desynchronized: true }) as CanvasRenderingContext2D | null;
       if (ctx) return ctx;

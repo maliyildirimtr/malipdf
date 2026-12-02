@@ -4,10 +4,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  Diamond,
   Eraser,
   Hexagon,
   LassoSelect,
   Pointer,
+  RectangleHorizontal,
   Settings2,
   StickyNote,
   Hand,
@@ -22,6 +24,7 @@ import {
   Redo2,
   SlidersHorizontal,
   Square,
+  Triangle,
   Type,
   Undo2,
   type LucideIcon,
@@ -52,7 +55,10 @@ const TOOL_COMMANDS = {
   line: 'tool.line',
   arrow: 'tool.arrow',
   rectangle: 'tool.rectangle',
+  roundedRect: 'tool.rectangle',
   ellipse: 'tool.ellipse',
+  triangle: 'tool.triangle',
+  diamond: 'tool.diamond',
   lasso: 'tool.lasso',
   laserPointer: 'tool.laserPointer',
   note: 'tool.note',
@@ -64,7 +70,10 @@ const SHAPES: ReadonlyArray<{ tool: FocusShapeTool | 'freeform'; label: string; 
   { tool: 'line', label: 'Line', icon: Minus },
   { tool: 'arrow', label: 'Arrow', icon: ArrowRight },
   { tool: 'rectangle', label: 'Rectangle', icon: Square },
+  { tool: 'roundedRect', label: 'Rounded Rectangle', icon: RectangleHorizontal },
   { tool: 'ellipse', label: 'Ellipse', icon: Circle },
+  { tool: 'triangle', label: 'Triangle', icon: Triangle },
+  { tool: 'diamond', label: 'Diamond', icon: Diamond },
   { tool: 'freeform', label: 'Polygon', icon: Hexagon },
 ];
 
@@ -87,7 +96,7 @@ const ITEM_LABELS: Record<FocusToolbarItem, string> = {
   shapes: 'Shapes',
 } as Record<FocusToolbarItem, string>;
 
-const SHAPE_TOOLS: readonly ToolType[] = ['line', 'arrow', 'rectangle', 'ellipse', 'freeform', 'roundedRect'];
+const SHAPE_TOOLS: readonly ToolType[] = ['line', 'arrow', 'rectangle', 'ellipse', 'triangle', 'diamond', 'freeform', 'roundedRect'];
 
 /** Which tool's colour a swatch changes; tools without a colour switch to the pen. */
 function colorTarget(tool: ToolType): ToolColorFamily | null {
@@ -454,7 +463,7 @@ function FocusProperties({ activeTool, toolOptions, updatePenOptions, updateHigh
     return (
       <div className={styles.propertyStack}>
         <ColorWell label="Stroke" value={toolOptions.shape.color} onChange={(color) => updateShapeOptions({ color })} />
-        {(activeTool === 'rectangle' || activeTool === 'roundedRect' || activeTool === 'ellipse') && (
+        {(activeTool === 'rectangle' || activeTool === 'roundedRect' || activeTool === 'ellipse' || activeTool === 'triangle' || activeTool === 'diamond') && (
           <ColorWell
             label="Fill"
             value={toolOptions.shape.fillColor}
@@ -511,15 +520,15 @@ function Separator() {
 }
 
 function isShape(tool: ToolType): tool is FocusShapeTool {
-  return tool === 'line' || tool === 'arrow' || tool === 'rectangle' || tool === 'ellipse';
+  return tool === 'line' || tool === 'arrow' || tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipse' || tool === 'triangle' || tool === 'diamond';
 }
 
 function isShapeLike(tool: ToolType): boolean {
-  return isShape(tool) || tool === 'roundedRect';
+  return isShape(tool) || tool === 'freeform';
 }
 
 function shortcutFor(tool: keyof typeof TOOL_COMMANDS): string {
-  return ({ select: 'V', hand: 'H', pen: 'P', highlighter: 'M', eraser: 'E', text: 'T', line: 'L', arrow: 'A', rectangle: 'R', ellipse: 'C', lasso: 'S', laserPointer: 'K', note: 'N', freeform: 'F' } as Record<string, string>)[tool];
+  return ({ select: 'V', hand: 'H', pen: 'P', highlighter: 'M', eraser: 'E', text: 'T', line: 'L', arrow: 'A', rectangle: 'R', ellipse: 'C', lasso: 'S', laserPointer: 'K', note: 'N', freeform: 'F' } as Record<string, string>)[tool] ?? '';
 }
 
 function getPropertySummary(activeTool: ToolType, options: ReturnType<typeof useUIStore.getState>['toolOptions']) {

@@ -3,7 +3,7 @@ import type { WorkspaceMode } from '../store/uiStore';
 
 export type CanonicalTool = Extract<ToolType,
   'select' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'text' |
-  'line' | 'arrow' | 'rectangle' | 'ellipse' | 'freeform' | 'lasso' | 'textMarkup' | 'laserPointer' | 'note' | 'snapshot' | 'measure' | 'crop' | 'editText'>;
+  'line' | 'arrow' | 'rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'freeform' | 'lasso' | 'textMarkup' | 'laserPointer' | 'note' | 'snapshot' | 'measure' | 'crop' | 'editText'>;
 
 export type ToolCommandId = `tool.${CanonicalTool}`;
 
@@ -38,7 +38,7 @@ export type CommandIconId =
   | 'saveAll' | 'export' | 'close' | 'closeAll' | 'properties' | 'print'
   | 'undo' | 'redo' | 'selectAll' | 'delete' | 'select' | 'extractText'
   | 'hand' | 'zoom' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'stamp'
-  | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'freeform' | 'dimension'
+  | 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'freeform' | 'dimension'
   | 'lasso' | 'snapshot' | 'crop' | 'measure' | 'formula' | 'laserPointer' | 'note'
   | 'pointer' | 'image' | 'screenshot' | 'regionScreenshot' | 'sidebar' | 'zoomIn' | 'zoomOut' | 'actualSize' | 'fitWidth'
   | 'fitPage' | 'layout' | 'rotateLeft' | 'rotateRight' | 'annotations'
@@ -99,6 +99,8 @@ export const APP_COMMANDS = {
   'tool.arrow': toolCommand('arrow', 'Arrow', 'A', 'arrow'),
   'tool.rectangle': toolCommand('rectangle', 'Rectangle', 'R', 'rectangle'),
   'tool.ellipse': toolCommand('ellipse', 'Ellipse', 'C', 'ellipse'),
+  'tool.triangle': toolCommand('triangle', 'Triangle', undefined, 'triangle'),
+  'tool.diamond': toolCommand('diamond', 'Diamond', undefined, 'diamond'),
   'tool.freeform': toolCommand('freeform', 'Polygon', 'F', 'freeform'),
   'tool.polygon': toolCommand('freeform', 'Polygon', 'F', 'freeform'),
   'tool.extractText': unavailableTool('tool.extractText', 'Extract Text', 'extractText'),

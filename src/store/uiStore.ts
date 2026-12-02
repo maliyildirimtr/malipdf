@@ -21,7 +21,10 @@ export type TabletFavoriteToolKind =
   | 'line'
   | 'arrow'
   | 'rectangle'
+  | 'roundedRect'
   | 'ellipse'
+  | 'triangle'
+  | 'diamond'
   | 'freeform'
   | 'laserPointer';
 
@@ -40,7 +43,7 @@ const TABLET_FAVORITES_MAX = 10;
 export type WorkspaceMode = 'normal' | 'focus';
 export type FocusToolbarSide = 'left' | 'right';
 export type ToolColorFamily = 'pen' | 'highlighter' | 'text' | 'shape';
-export type FocusShapeTool = Extract<ToolType, 'line' | 'arrow' | 'rectangle' | 'ellipse'>;
+export type FocusShapeTool = Extract<ToolType, 'line' | 'arrow' | 'rectangle' | 'roundedRect' | 'ellipse' | 'triangle' | 'diamond'>;
 /** Buttons the user can show or hide in the Focus Mode toolbar ('shapes' is the shape split button). */
 export type FocusToolbarItem = 'select' | 'hand' | 'lasso' | 'laserPointer' | 'pen' | 'highlighter' | 'eraser' | 'text' | 'note' | 'shapes';
 export const FOCUS_TOOLBAR_ITEMS: readonly FocusToolbarItem[] = ['select', 'hand', 'lasso', 'laserPointer', 'pen', 'highlighter', 'eraser', 'text', 'note', 'shapes'];
@@ -60,7 +63,7 @@ export function toggleInOrder<T>(list: readonly T[], item: T, all: readonly T[])
 import { normalizeColor } from '../constants/palette';
 import { DEFAULT_LASER_OPTIONS, type LaserOptions } from '../components/Laser/laserTrail';
 
-const SHAPE_TOOLS: readonly FocusShapeTool[] = ['line', 'arrow', 'rectangle', 'ellipse'];
+const SHAPE_TOOLS: readonly FocusShapeTool[] = ['line', 'arrow', 'rectangle', 'roundedRect', 'ellipse', 'triangle', 'diamond'];
 
 function isFocusShapeTool(tool: ToolType): tool is FocusShapeTool {
   return (SHAPE_TOOLS as readonly ToolType[]).includes(tool);
@@ -98,6 +101,7 @@ const defaultToolOptions: ToolOptions = {
     // Eraser" in the ribbon still cuts through a line.
     mode: 'object',
     size: 20,
+    returnToPreviousTool: false,
   },
   text: {
     fontFamily: 'Arial, "Liberation Sans", Helvetica, sans-serif',
@@ -129,7 +133,9 @@ const defaultToolOptions: ToolOptions = {
 interface UIStore {
   // Active tool
   activeTool: ToolType;
+  previousToolBeforeEraser: ToolType;
   setActiveTool: (tool: ToolType) => void;
+  restoreToolAfterEraser: () => void;
   temporaryTool: ToolType | null;
   setTemporaryTool: (tool: ToolType | null) => void;
 
@@ -359,7 +365,7 @@ export const SIGNATURES_MAX = 6;
 /** ~750 KB per signature is far more than a trimmed signature ever needs. */
 export const SIGNATURE_MAX_CHARS = 1_000_000;
 
-export type ShapeStyleKey = 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'freeform';
+export type ShapeStyleKey = 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'freeform';
 const DEFAULT_SHAPE_OPTIONS: ToolOptions['shape'] = { ...defaultToolOptions.shape };
 
 /** Which saved shape style a tool uses (rounded rectangles share the rectangle's). */
@@ -369,6 +375,8 @@ export function shapeStyleKey(tool: ToolType): ShapeStyleKey | null {
     case 'arrow':
     case 'rectangle':
     case 'ellipse':
+    case 'triangle':
+    case 'diamond':
     case 'freeform':
       return tool;
     case 'roundedRect':
@@ -386,16 +394,34 @@ export const useUIStore = create<UIStore>()(
     persist(
       (set, get) => ({
         activeTool: 'select',
+        previousToolBeforeEraser: 'pen',
         setActiveTool: (tool) => set((state) => {
           // Each shape tool keeps its own style (line, arrow, rectangle, …):
           // switching tools swaps the style shown in the toolbar.
           const key = shapeStyleKey(tool);
           const shape = key ? { ...DEFAULT_SHAPE_OPTIONS, ...state.shapeStyles[key] } : state.toolOptions.shape;
+          const previousToolBeforeEraser =
+            tool === 'eraser' && state.activeTool !== 'eraser'
+              ? state.activeTool
+              : state.previousToolBeforeEraser;
           return {
             activeTool: tool,
+            previousToolBeforeEraser,
             lastShapeTool: isFocusShapeTool(tool)
               ? tool
               : state.lastShapeTool,
+            toolOptions: key ? { ...state.toolOptions, shape } : state.toolOptions,
+          };
+        }),
+        restoreToolAfterEraser: () => set((state) => {
+          if (state.activeTool !== 'eraser') return state;
+          const target = state.previousToolBeforeEraser && state.previousToolBeforeEraser !== 'eraser'
+            ? state.previousToolBeforeEraser
+            : 'pen';
+          const key = shapeStyleKey(target);
+          const shape = key ? { ...DEFAULT_SHAPE_OPTIONS, ...state.shapeStyles[key] } : state.toolOptions.shape;
+          return {
+            activeTool: target,
             toolOptions: key ? { ...state.toolOptions, shape } : state.toolOptions,
           };
         }),
@@ -626,6 +652,8 @@ export const useUIStore = create<UIStore>()(
           if (fav.tool === 'eraser') {
             return {
               activeTool: 'eraser',
+              previousToolBeforeEraser:
+                state.activeTool !== 'eraser' ? state.activeTool : state.previousToolBeforeEraser,
               toolOptions: {
                 ...state.toolOptions,
                 eraser: {

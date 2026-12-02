@@ -200,7 +200,9 @@ function getCursor(tool: ToolType, mode: InteractionMode): string {
     case 'arrow':
     case 'rectangle':
     case 'roundedRect':
-    case 'ellipse':     return 'crosshair';
+    case 'ellipse':
+    case 'triangle':
+    case 'diamond':     return 'crosshair';
     default:            return 'default';
   }
 }
@@ -212,6 +214,8 @@ function toolToShapeKind(tool: ToolType): ShapeKind | null {
     case 'rectangle':   return 'rectangle';
     case 'roundedRect': return 'roundedRect';
     case 'ellipse':     return 'ellipse';
+    case 'triangle':    return 'triangle';
+    case 'diamond':     return 'diamond';
     default:            return null;
   }
 }
@@ -271,8 +275,21 @@ const HOLD_TO_SHAPE_SLOP_PX = 10;
  * polygons scale around their centre.
  */
 function stretchShape(shape: RecognizedShape, snapAt: PdfPoint, pointer: PdfPoint): RecognizedShape {
-  if (shape.kind === 'line' || shape.kind === 'arrow') return { ...shape, end: { ...pointer } };
-  if (shape.kind === 'rectangle' || shape.kind === 'ellipse') {
+  if (shape.kind === 'line' || shape.kind === 'arrow') {
+    const dx = pointer.x - shape.start.x;
+    const dy = pointer.y - shape.start.y;
+    const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+    if (Math.hypot(dx, dy) >= 8) {
+      if (Math.abs(deg) <= 3.5 || Math.abs(Math.abs(deg) - 180) <= 3.5) {
+        return { ...shape, end: { x: pointer.x, y: shape.start.y } };
+      }
+      if (Math.abs(Math.abs(deg) - 90) <= 3.5) {
+        return { ...shape, end: { x: shape.start.x, y: pointer.y } };
+      }
+    }
+    return { ...shape, end: { ...pointer } };
+  }
+  if (shape.kind === 'rectangle' || shape.kind === 'ellipse' || shape.kind === 'triangle' || shape.kind === 'diamond') {
     // Keep the corner farthest from where the pen was when the shape appeared.
     const corners = [
       { x: shape.x, y: shape.y }, { x: shape.x + shape.width, y: shape.y },
@@ -588,10 +605,13 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       if (frame === null) frame = requestAnimationFrame(update);
     };
     update();
+    // Re-check on the next animation frame after parent DocumentArea finishes applying zoom scroll adjustment
+    const postZoomFrame = requestAnimationFrame(update);
     window.addEventListener('scroll', schedule, true);
     window.addEventListener('resize', schedule);
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
+      cancelAnimationFrame(postZoomFrame);
       window.removeEventListener('scroll', schedule, true);
       window.removeEventListener('resize', schedule);
     };
@@ -1200,7 +1220,8 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       };
     }
     const options = toolOptions.pen;
-    if (simplify) pdfPts = simplifyInkPoints(pdfPts, INK_SIMPLIFY_PX / scale, options.pressureSensitive ? options.width * 0.7 : 0);
+    const pdfTolerance = Math.min(0.28, (INK_SIMPLIFY_PX * 0.7) / Math.max(scale, 0.5));
+    if (simplify) pdfPts = simplifyInkPoints(pdfPts, pdfTolerance, options.pressureSensitive ? options.width * 0.7 : 0);
     return {
       id: nanoid(), pageIndex, type: 'stroke',
       points: pdfPts, color: options.color, width: options.width, opacity: options.opacity,
@@ -1595,7 +1616,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     if (pts.length < 5) return;
     const ink = buildInkAnnotation(pts, 'pen');
     if (!ink || ink.type !== 'stroke') return;
-    const shape = recognizeShape(ink.points);
+    const shape = recognizeShape(ink.points, { fromHold: true });
     if (!shape) return;
     const last = pts[pts.length - 1];
     holdShape.current = { base: shape, current: shape, snapAt: screenToPdfPoint(last.x, last.y) };
@@ -2380,7 +2401,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
         const dx = screenX - shapeStart.current.screenX;
         const dy = screenY - shapeStart.current.screenY;
         const tool = gestureToolRef.current ?? interactionTool;
-        if (tool === 'rectangle' || tool === 'ellipse' || tool === 'roundedRect') {
+        if (tool === 'rectangle' || tool === 'ellipse' || tool === 'roundedRect' || tool === 'triangle' || tool === 'diamond') {
           // Constrain to 1:1 aspect ratio
           const maxDist = Math.max(Math.abs(dx), Math.abs(dy));
           endX = shapeStart.current.screenX + (dx < 0 ? -1 : 1) * maxDist;
@@ -2464,7 +2485,11 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       const last = activePoints.current[activePoints.current.length - 1];
       const done = lastEraserScreenRef.current;
       if (last && (!done || last.x !== done.x || last.y !== done.y)) doEraseSweptPath(screenToPdfPoint(last.x, last.y));
+      const usedDedicatedEraser = gestureToolRef.current === 'eraser' && useUIStore.getState().activeTool === 'eraser';
       commitEraser();
+      if (usedDedicatedEraser && useUIStore.getState().toolOptions.eraser.returnToPreviousTool) {
+        queueMicrotask(() => useUIStore.getState().restoreToolAfterEraser());
+      }
     } else if (m === 'shapeDrawing') {
       commitShape();
     } else if (m === 'selectDrag') {
@@ -2531,6 +2556,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     }
     activePointerIdRef.current = null;
     restoreGestureTouchAction();
+    const usedDedicatedEraser = gestureToolRef.current === 'eraser' && useUIStore.getState().activeTool === 'eraser';
     clearDrawingCanvas();
     commitEraser();
     mode.current = 'idle';
@@ -2540,6 +2566,9 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     setIsDrawing(textEditingRef.current);
     if (!textEditingRef.current) onInteractionPinChange?.(false);
     redrawAnnotationLayer();
+    if (usedDedicatedEraser && useUIStore.getState().toolOptions.eraser.returnToPreviousTool) {
+      queueMicrotask(() => useUIStore.getState().restoreToolAfterEraser());
+    }
     return true;
   }
 
@@ -2612,7 +2641,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     if (gestureToolRef.current === 'pen' && toolOptions.pen.scribbleToErase !== false && isScribbleGesture(activePoints.current)) {
       const scribblePdf = screenPointsToPdf(activePoints.current, transform);
       const existing = getPageAnnotations(docId, pageIndex);
-      const targets = findScribbleTargets(scribblePdf, existing, Math.max(8, toolOptions.pen.width * 2.5));
+      const targets = findScribbleTargets(scribblePdf, existing, Math.min(3.5, Math.max(1.5, toolOptions.pen.width * 0.9)));
       if (targets.length > 0) {
         const doomed = new Set(targets.map((a) => a.id));
         const remaining: Annotation[] = [];

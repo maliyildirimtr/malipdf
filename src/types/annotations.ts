@@ -63,7 +63,9 @@ export type ShapeKind =
   | 'arrow'
   | 'rectangle'
   | 'roundedRect'
-  | 'ellipse';
+  | 'ellipse'
+  | 'triangle'
+  | 'diamond';
 
 export type ShapeBorderStyle = 'solid' | 'dashed' | 'dotted' | 'dash-dot' | 'dash-dot-dot';
 
@@ -266,6 +268,8 @@ export type ToolType =
   | 'rectangle'
   | 'roundedRect'
   | 'ellipse'
+  | 'triangle'
+  | 'diamond'
   | 'freeform'
   | 'lasso'
   | 'textMarkup'
@@ -320,6 +324,8 @@ export interface HighlighterOptions {
 export interface EraserOptions {
   mode: 'stroke' | 'object';
   size: number;
+  /** Automatically return to the previously active tool after finishing an erase gesture. */
+  returnToPreviousTool?: boolean;
 }
 
 export interface TextOptions {

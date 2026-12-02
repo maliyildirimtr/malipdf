@@ -274,6 +274,25 @@ function hitTestShape(
         return Math.abs(normalizedDist - 1) <= radiusTolerance;
       }
     }
+
+    case 'triangle': {
+      const verts: PdfPoint[] = [
+        { x: (x1 + x2) / 2, y: y2 },
+        { x: x2, y: y1 },
+        { x: x1, y: y1 },
+      ];
+      return hitTestFreeform(pt, { type: 'freeform', points: verts, strokeWidth, fillColor: annotation.fillColor }, tolerance);
+    }
+
+    case 'diamond': {
+      const verts: PdfPoint[] = [
+        { x: (x1 + x2) / 2, y: y2 },
+        { x: x2, y: (y1 + y2) / 2 },
+        { x: (x1 + x2) / 2, y: y1 },
+        { x: x1, y: (y1 + y2) / 2 },
+      ];
+      return hitTestFreeform(pt, { type: 'freeform', points: verts, strokeWidth, fillColor: annotation.fillColor }, tolerance);
+    }
   }
 }
 

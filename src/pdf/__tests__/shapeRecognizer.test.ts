@@ -23,27 +23,54 @@ const polyline = (corners: { x: number; y: number }[], perSide = 20) => {
   return out;
 };
 
-describe('ink to shape', () => {
-  it('recognises a straight line', () => {
+describe('ink to shape & hold-to-shape', () => {
+  it('recognises a straight line (including bowed hand-drawn lines with trailing hold jitter)', () => {
     expect(recognizeShape(line())?.kind).toBe('line');
+
+    // Hand-drawn slightly bowed line + 12 stationary hold-dwell jitter points at the end
+    const bowedWithHold = [
+      ...Array.from({ length: 30 }, (_, i) => {
+        const t = i / 29;
+        return { x: 20 + t * 180, y: 50 + Math.sin(t * Math.PI) * 11 };
+      }),
+      ...Array.from({ length: 12 }, (_, i) => ({
+        x: 200 + jitter(i, 2.5),
+        y: 50 + jitter(i + 9, 2.5),
+      })),
+    ];
+    const heldLine = recognizeShape(bowedWithHold, { fromHold: true });
+    expect(heldLine?.kind).toBe('line');
   });
 
-  it('recognises circles and ellipses', () => {
-    expect(recognizeShape(ellipse(60, 60))?.kind).toBe('ellipse');
-    expect(recognizeShape(ellipse(90, 40))).toMatchObject({ kind: 'ellipse' });
+  it('recognises circles and ellipses (snapping near-circles cleanly)', () => {
+    const circle = recognizeShape(ellipse(60, 56));
+    expect(circle?.kind).toBe('ellipse');
+    if (circle?.kind === 'ellipse') {
+      expect(circle.width).toBeCloseTo(circle.height, 4);
+    }
+    expect(recognizeShape(ellipse(95, 40))).toMatchObject({ kind: 'ellipse' });
   });
 
-  it('recognises an axis-aligned rectangle', () => {
+  it('recognises axis-aligned and slightly tilted hand-drawn rectangles cleanly', () => {
     const shape = recognizeShape(polyline([{ x: 0, y: 0 }, { x: 150, y: 0 }, { x: 150, y: 90 }, { x: 0, y: 90 }]));
     expect(shape?.kind).toBe('rectangle');
+
+    // Hand-drawn tilted box (~16° tilt on edges) still snaps to clean orthogonal rectangle
+    const tiltedBox = recognizeShape(polyline([{ x: 0, y: 4 }, { x: 145, y: 22 }, { x: 140, y: 96 }, { x: 6, y: 82 }]));
+    expect(tiltedBox?.kind).toBe('rectangle');
   });
 
-  it('turns triangles and rotated squares into polygons', () => {
+  it('recognises upright triangles and diamonds as clean geometric shapes', () => {
     const triangle = recognizeShape(polyline([{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 60, y: 100 }]));
-    expect(triangle).toMatchObject({ kind: 'polygon' });
-    expect(triangle?.kind === 'polygon' && triangle.points).toHaveLength(3);
+    expect(triangle?.kind).toBe('triangle');
+
     const diamond = recognizeShape(polyline([{ x: 60, y: 0 }, { x: 120, y: 60 }, { x: 60, y: 120 }, { x: 0, y: 60 }]));
-    expect(diamond?.kind === 'polygon' && diamond.points).toHaveLength(4);
+    expect(diamond?.kind).toBe('diamond');
+
+    // Right-angled triangle regularizes into a crisp 3-vertex polygon
+    const rightTri = recognizeShape(polyline([{ x: 0, y: 0 }, { x: 120, y: 2 }, { x: 2, y: 95 }]));
+    expect(rightTri?.kind).toBe('polygon');
+    expect(rightTri?.kind === 'polygon' && rightTri.points).toHaveLength(3);
   });
 
   it('leaves handwriting, open curves and tiny marks as ink', () => {

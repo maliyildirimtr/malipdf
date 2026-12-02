@@ -128,10 +128,18 @@ function manifestRecord(rec: SyncItemRecord): SyncItemRecord {
 }
 
 async function runSingleSyncPass(): Promise<boolean> {
-  const syncStore = useSyncStore.getState();
+  let syncStore = useSyncStore.getState();
   if (syncStore.provider === 'gdrive') {
     syncStore.setStatus('error', GOOGLE_DRIVE_UNAVAILABLE);
     return false;
+  }
+  if (syncStore.provider === 'local' && useLibraryStore.getState().storageScope === 'cloud') {
+    const icloudAdapter = adapters.icloud;
+    if (icloudAdapter && (await icloudAdapter.isAvailable().catch(() => false))) {
+      syncStore.setProvider('icloud');
+      syncStore.setCloudOnboardingSeen(true);
+      syncStore = useSyncStore.getState();
+    }
   }
   const adapter = getSyncAdapter(syncStore.provider);
   if (!adapter) return false;

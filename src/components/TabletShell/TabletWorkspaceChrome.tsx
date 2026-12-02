@@ -17,6 +17,7 @@ import {
   AlignLeft,
   AlignRight,
   ArrowRight,
+  Ban,
   Bold,
   Camera,
   Check,
@@ -26,6 +27,7 @@ import {
   Circle,
   ClipboardPaste,
   Crop,
+  Diamond,
   Eraser,
   Eye,
   FileInput,
@@ -49,6 +51,7 @@ import {
   PenLine,
   Plus,
   PlusCircle,
+  RectangleHorizontal,
   Redo2,
   Save,
   Scissors,
@@ -60,6 +63,7 @@ import {
   Star,
   StickyNote,
   Target,
+  Triangle,
   Type,
   Underline,
   Undo2,
@@ -121,11 +125,19 @@ const HOLD_SHAPE_DELAYS = [
   { value: 'long', label: 'Long' },
 ] as const;
 
-const SHAPE_TOOLS: ReadonlyArray<{ tool: ToolType; command: AppCommandId; label: string; icon: LucideIcon }> = [
+const SHAPE_FILL_COLORS = [
+  '#fef08a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa', '#ddd6fe',
+  '#38bdf8', '#34d399', '#fbbf24', '#fb923c', '#f87171', '#a78bfa',
+];
+
+const SHAPE_TOOLS: ReadonlyArray<{ tool: ToolType; command?: AppCommandId; label: string; icon: LucideIcon }> = [
   { tool: 'line', command: 'tool.line', label: 'Line', icon: Minus },
   { tool: 'arrow', command: 'tool.arrow', label: 'Arrow', icon: ArrowRight },
   { tool: 'rectangle', command: 'tool.rectangle', label: 'Rectangle', icon: Square },
+  { tool: 'roundedRect', label: 'Rounded Rectangle', icon: RectangleHorizontal },
   { tool: 'ellipse', command: 'tool.ellipse', label: 'Ellipse', icon: Circle },
+  { tool: 'triangle', command: 'tool.triangle', label: 'Triangle', icon: Triangle },
+  { tool: 'diamond', command: 'tool.diamond', label: 'Diamond', icon: Diamond },
   { tool: 'freeform', command: 'tool.freeform', label: 'Polygon', icon: Hexagon },
 ];
 
@@ -261,8 +273,10 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
     updateTextOptions,
     updateNoteOptions,
     updateShapeOptions,
+    updateFreeformOptions,
     updateLaserOptions,
     updateLassoOptions,
+    setActiveTool,
     setWritingSoundEnabled,
     setSoundEffectsEnabled,
     addTabletFavoriteTool,
@@ -273,6 +287,7 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
 
   const [popover, setPopover] = useState<OpenPopover | null>(null);
   const [penTab, setPenTab] = useState<'basic' | 'advanced'>('basic');
+  const [shapeColorTab, setShapeColorTab] = useState<'stroke' | 'fill'>('stroke');
   const [justAddedFav, setJustAddedFav] = useState(false);
   const [drawingSignature, setDrawingSignature] = useState(false);
   const [quickPaletteAnchor, setQuickPaletteAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -384,6 +399,28 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
   const isShapeActive = SHAPE_TOOLS.some((s) => s.tool === activeTool);
   const currentShapeDef = SHAPE_TOOLS.find((s) => s.tool === (isShapeActive ? activeTool : lastShapeTool)) ?? SHAPE_TOOLS[2];
   const CurrentShapeIcon = currentShapeDef.icon;
+  const activeShapeSupportsFill =
+    currentShapeDef.tool !== 'line' && currentShapeDef.tool !== 'arrow';
+
+  const activateShapeDef = (def: (typeof SHAPE_TOOLS)[number]) => {
+    if (def.command) {
+      onCommand(def.command);
+    } else {
+      setActiveTool(def.tool);
+    }
+  };
+
+  const applyShapePatch = (patch: Partial<typeof toolOptions.shape>) => {
+    updateShapeOptions(patch);
+    const freeformPatch: Partial<typeof toolOptions.freeform> = {};
+    if (patch.color !== undefined) freeformPatch.color = patch.color;
+    if (patch.fillColor !== undefined) freeformPatch.fillColor = patch.fillColor;
+    if (patch.strokeWidth !== undefined) freeformPatch.strokeWidth = patch.strokeWidth;
+    if (patch.opacity !== undefined) freeformPatch.opacity = patch.opacity;
+    if (Object.keys(freeformPatch).length > 0) {
+      updateFreeformOptions(freeformPatch);
+    }
+  };
 
   const handleToolTap = (
     kind: ToolPopoverKind,
@@ -756,8 +793,18 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
                 aria-label="Shapes"
                 title="Shapes — tap again for options"
                 data-tw-popover="true"
-                onClick={(e) => handleToolTap('shapes', currentShapeDef.command, isShapeActive, e)}
-                onDoubleClick={(e) => handleToolDoubleTap('shapes', currentShapeDef.command, isShapeActive, e)}
+                onClick={(e) => {
+                  if (isShapeActive) {
+                    togglePopover('shapes', e);
+                  } else {
+                    setPopover(null);
+                    activateShapeDef(currentShapeDef);
+                  }
+                }}
+                onDoubleClick={(e) => {
+                  if (!isShapeActive) activateShapeDef(currentShapeDef);
+                  openPopoverAt('shapes', e.currentTarget);
+                }}
               >
                 <CurrentShapeIcon size={20} />
                 <span className={styles.toolColorBar} style={{ background: toolOptions.shape.color }} />
@@ -1248,6 +1295,19 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
                         />
                         <span className={styles.sliderVal}>{Math.round(toolOptions.pen.opacity * 100)}%</span>
                       </div>
+                      <button
+                        type="button"
+                        className={styles.toggleRow}
+                        onClick={() => updatePenOptions({ scribbleToErase: toolOptions.pen.scribbleToErase === false })}
+                      >
+                        <div className={styles.lassoToggleInfo}>
+                          <span>Scribble to Erase</span>
+                          <span className={styles.lassoToggleDesc}>Scratch back and forth densely to erase</span>
+                        </div>
+                        <span className={`${styles.togglePill} ${toolOptions.pen.scribbleToErase !== false ? styles.togglePillOn : ''}`}>
+                          <span className={styles.toggleKnob} />
+                        </span>
+                      </button>
                     </div>
                   </>
                 ) : (
@@ -1548,6 +1608,32 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
                     />
                     <span className={styles.sliderVal}>{Math.round(toolOptions.eraser.size)}pt</span>
                   </div>
+                  <button
+                    type="button"
+                    className={styles.toggleRow}
+                    onClick={() => updateEraserOptions({ returnToPreviousTool: !toolOptions.eraser.returnToPreviousTool })}
+                  >
+                    <div className={styles.lassoToggleInfo}>
+                      <span>Return to Previous Tool</span>
+                      <span className={styles.lassoToggleDesc}>Switch back automatically after erasing</span>
+                    </div>
+                    <span className={`${styles.togglePill} ${toolOptions.eraser.returnToPreviousTool ? styles.togglePillOn : ''}`}>
+                      <span className={styles.toggleKnob} />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.toggleRow}
+                    onClick={() => updatePenOptions({ scribbleToErase: toolOptions.pen.scribbleToErase === false })}
+                  >
+                    <div className={styles.lassoToggleInfo}>
+                      <span>Scribble to Erase</span>
+                      <span className={styles.lassoToggleDesc}>Scratch back and forth with the pen to erase</span>
+                    </div>
+                    <span className={`${styles.togglePill} ${toolOptions.pen.scribbleToErase !== false ? styles.togglePillOn : ''}`}>
+                      <span className={styles.toggleKnob} />
+                    </span>
+                  </button>
                 </div>
               </>
             )}
@@ -1661,18 +1747,21 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
             {popover.kind === 'shapes' && (
               <>
                 <div className={styles.shapeGrid}>
-                  {SHAPE_TOOLS.map(({ tool, command, label, icon: Icon }) => (
-                    <button
-                      key={tool}
-                      type="button"
-                      className={`${styles.toolBtn} ${activeTool === tool ? styles.toolBtnActive : ''}`}
-                      title={label}
-                      aria-label={label}
-                      onClick={() => onCommand(command)}
-                    >
-                      <Icon size={20} />
-                    </button>
-                  ))}
+                  {SHAPE_TOOLS.map((def) => {
+                    const Icon = def.icon;
+                    return (
+                      <button
+                        key={def.tool}
+                        type="button"
+                        className={`${styles.toolBtn} ${activeTool === def.tool ? styles.toolBtnActive : ''}`}
+                        title={def.label}
+                        aria-label={def.label}
+                        onClick={() => activateShapeDef(def)}
+                      >
+                        <Icon size={20} />
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className={styles.chipRow}>
@@ -1681,35 +1770,92 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
                       key={borderStyle}
                       type="button"
                       className={`${styles.chipBtn} ${toolOptions.shape.borderStyle === borderStyle ? styles.chipBtnActive : ''}`}
-                      onClick={() => updateShapeOptions({ borderStyle })}
+                      onClick={() => applyShapePatch({ borderStyle })}
                     >
                       {borderStyle === 'solid' ? 'Solid' : borderStyle === 'dashed' ? 'Dashed' : 'Dotted'}
                     </button>
                   ))}
                 </div>
 
-                <div className={styles.colorTray}>
-                  <div className={styles.colorTrayGrid}>
-                    <label className={styles.rainbowColorBtn} title="Custom color">
-                      <Plus size={15} strokeWidth={3} />
-                      <input
-                        type="color"
-                        className={styles.rainbowColorInput}
-                        value={toolOptions.shape.color}
-                        onChange={(e) => updateShapeOptions({ color: e.target.value })}
-                      />
-                    </label>
-                    {TRAY_COLORS.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        className={`${styles.swatchCircle} ${toolOptions.shape.color.toLowerCase() === color.toLowerCase() ? styles.swatchCircleActive : ''}`}
-                        style={{ background: color }}
-                        onClick={() => updateShapeOptions({ color })}
-                      />
-                    ))}
+                {activeShapeSupportsFill && (
+                  <div className={styles.sheetTabs} role="tablist" aria-label="Shape color target">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={shapeColorTab === 'stroke'}
+                      className={`${styles.sheetTabBtn} ${shapeColorTab === 'stroke' ? styles.sheetTabBtnActive : ''}`}
+                      onClick={() => setShapeColorTab('stroke')}
+                    >
+                      Stroke Color
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={shapeColorTab === 'fill'}
+                      className={`${styles.sheetTabBtn} ${shapeColorTab === 'fill' ? styles.sheetTabBtnActive : ''}`}
+                      onClick={() => setShapeColorTab('fill')}
+                    >
+                      Fill Color
+                    </button>
                   </div>
-                </div>
+                )}
+
+                {(!activeShapeSupportsFill || shapeColorTab === 'stroke') ? (
+                  <div className={styles.colorTray}>
+                    <div className={styles.colorTrayGrid}>
+                      <label className={styles.rainbowColorBtn} title="Custom color">
+                        <Plus size={15} strokeWidth={3} />
+                        <input
+                          type="color"
+                          className={styles.rainbowColorInput}
+                          value={toolOptions.shape.color}
+                          onChange={(e) => applyShapePatch({ color: e.target.value })}
+                        />
+                      </label>
+                      {TRAY_COLORS.map((color) => (
+                        <button
+                          key={color}
+                          type="button"
+                          className={`${styles.swatchCircle} ${toolOptions.shape.color.toLowerCase() === color.toLowerCase() ? styles.swatchCircleActive : ''}`}
+                          style={{ background: color }}
+                          onClick={() => applyShapePatch({ color })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className={styles.colorTray}>
+                    <div className={styles.colorTrayGrid}>
+                      <button
+                        type="button"
+                        className={`${styles.noFillSwatch} ${toolOptions.shape.fillColor === 'transparent' ? styles.swatchCircleActive : ''}`}
+                        title="No Fill"
+                        aria-label="No Fill"
+                        onClick={() => applyShapePatch({ fillColor: 'transparent' })}
+                      >
+                        <Ban size={15} />
+                      </button>
+                      <label className={styles.rainbowColorBtn} title="Custom fill color">
+                        <Plus size={15} strokeWidth={3} />
+                        <input
+                          type="color"
+                          className={styles.rainbowColorInput}
+                          value={toolOptions.shape.fillColor.startsWith('#') ? toolOptions.shape.fillColor : '#38bdf8'}
+                          onChange={(e) => applyShapePatch({ fillColor: e.target.value })}
+                        />
+                      </label>
+                      {SHAPE_FILL_COLORS.map((color) => (
+                        <button
+                          key={color}
+                          type="button"
+                          className={`${styles.swatchCircle} ${toolOptions.shape.fillColor.toLowerCase() === color.toLowerCase() ? styles.swatchCircleActive : ''}`}
+                          style={{ background: color }}
+                          onClick={() => applyShapePatch({ fillColor: color })}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className={styles.sliderCard}>
                   <div className={styles.sliderCardRow}>
@@ -1719,9 +1865,21 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
                       min={1}
                       max={16}
                       value={toolOptions.shape.strokeWidth}
-                      onChange={(e) => updateShapeOptions({ strokeWidth: Number(e.target.value) })}
+                      onChange={(e) => applyShapePatch({ strokeWidth: Number(e.target.value) })}
                     />
                     <span className={styles.sliderVal}>{Math.round(toolOptions.shape.strokeWidth)}pt</span>
+                  </div>
+                  <div className={styles.sliderCardRow}>
+                    <span className={styles.sliderCardLabel}>Opacity:</span>
+                    <input
+                      type="range"
+                      min={10}
+                      max={100}
+                      step={5}
+                      value={Math.round(toolOptions.shape.opacity * 100)}
+                      onChange={(e) => applyShapePatch({ opacity: Number(e.target.value) / 100 })}
+                    />
+                    <span className={styles.sliderVal}>{Math.round(toolOptions.shape.opacity * 100)}%</span>
                   </div>
                 </div>
               </>
@@ -1833,7 +1991,10 @@ function iconForFavoriteTool(tool: TabletFavoriteToolKind): LucideIcon {
     case 'line': return Minus;
     case 'arrow': return ArrowRight;
     case 'rectangle': return Square;
+    case 'roundedRect': return RectangleHorizontal;
     case 'ellipse': return Circle;
+    case 'triangle': return Triangle;
+    case 'diamond': return Diamond;
     case 'freeform': return Hexagon;
     case 'laserPointer': return Target;
   }

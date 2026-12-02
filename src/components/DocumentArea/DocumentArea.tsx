@@ -515,10 +515,24 @@ export function DocumentArea() {
     setZoomMode(activeDoc.id, 'custom');
   }
 
+  const wheelZoomRafRef = useRef<{ x: number; y: number; zoom: number; raf: number } | null>(null);
   function onWheel(event: React.WheelEvent<HTMLDivElement>) {
     if (!activeDoc || !activeIdentity || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
-    zoomAt(event.clientX, event.clientY, activeDoc.zoom * (1 - event.deltaY * 0.001));
+    const baseZoom = wheelZoomRafRef.current ? wheelZoomRafRef.current.zoom : activeDoc.zoom;
+    const nextZoom = Math.max(0.1, Math.min(8, baseZoom * (1 - event.deltaY * 0.0015)));
+    if (wheelZoomRafRef.current) {
+      wheelZoomRafRef.current.x = event.clientX;
+      wheelZoomRafRef.current.y = event.clientY;
+      wheelZoomRafRef.current.zoom = nextZoom;
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      const pending = wheelZoomRafRef.current;
+      wheelZoomRafRef.current = null;
+      if (pending) zoomAtRef.current(pending.x, pending.y, pending.zoom);
+    });
+    wheelZoomRafRef.current = { x: event.clientX, y: event.clientY, zoom: nextZoom, raf };
   }
 
   // iPad / trackpad pinch (WebKit gesture events): the pages scale live
@@ -552,7 +566,7 @@ export function DocumentArea() {
       const zoom = zoomRef.current;
       pinch.scale = Math.max(0.1 / zoom, Math.min(8 / zoom, e.scale));
       const pages = content();
-      if (pages) pages.style.transform = `scale(${pinch.scale})`;
+      if (pages) pages.style.transform = `translate3d(0, 0, 0) scale(${pinch.scale})`;
     };
     const end = (event: Event) => {
       event.preventDefault();

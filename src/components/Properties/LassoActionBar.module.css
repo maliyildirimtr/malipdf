@@ -124,6 +124,111 @@
   transform: scale(1.14);
 }
 
+.colorDotActive {
+  box-shadow: 0 0 0 2.5px #1d5d9f, 0 2px 6px rgba(0, 0, 0, 0.25);
+  transform: scale(1.08);
+}
+
+:global([data-theme='dark']) .colorDotActive {
+  box-shadow: 0 0 0 2.5px #60a5fa, 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.stylePopover {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 280px;
+  max-width: min(360px, calc(100vw - 28px));
+}
+
+.styleGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.styleLabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: rgba(15, 36, 64, 0.72);
+}
+
+:global([data-theme='dark']) .styleLabel {
+  color: rgba(226, 232, 240, 0.78);
+}
+
+.noFillBtn,
+.customColorBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(15, 36, 64, 0.22);
+  background: rgba(241, 245, 249, 0.9);
+  color: #475569;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.customColorBtn {
+  background: conic-gradient(from 0deg, #ef4444, #f59e0b, #10b981, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.85);
+}
+
+:global([data-theme='dark']) .noFillBtn {
+  background: rgba(51, 65, 85, 0.8);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #cbd5e1;
+}
+
+.hiddenColorInput {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.sliderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sliderRow input[type='range'] {
+  flex: 1;
+  accent-color: #1d5d9f;
+}
+
+.sliderLabel {
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 68px;
+  color: rgba(15, 36, 64, 0.85);
+}
+
+.sliderValue {
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 40px;
+  text-align: right;
+  color: #1d5d9f;
+}
+
+:global([data-theme='dark']) .sliderLabel {
+  color: rgba(240, 246, 255, 0.88);
+}
+
+:global([data-theme='dark']) .sliderValue {
+  color: #7cc0ff;
+}
+
 .pageGrid {
   display: flex;
   align-items: center;

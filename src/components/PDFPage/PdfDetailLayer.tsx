@@ -13,7 +13,7 @@ import type { PageTransform } from '../../pdf/coordinateTransform';
 import { computeSafeCanvasOutputScale, releaseCanvas } from '../../pdf/canvasMemory';
 import { computeLayerRegion, regionOutputScale, type LayerRegion } from '../../pdf/layerRegion';
 
-const SETTLE_MS = 120;
+const SETTLE_MS = 220;
 
 export function PdfDetailLayer({ page, transform }: { page: PDFPageProxy; transform: PageTransform }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -72,7 +72,11 @@ export function PdfDetailLayer({ page, transform }: { page: PDFPageProxy; transf
 
     const update = () => {
       timer = null;
-      const next = computeLayerRegion(anchor.getBoundingClientRect(), transform.cssWidth, transform.cssHeight, region);
+      const rect = anchor.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth) {
+        return;
+      }
+      const next = computeLayerRegion(rect, transform.cssWidth, transform.cssHeight, region);
       if (next === region) return;
       region = next;
       render(next);

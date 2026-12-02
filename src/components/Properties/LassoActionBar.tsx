@@ -1,18 +1,20 @@
 /**
  * Floating action bar shown above lasso / multi-selection (and single selected
- * images/strokes on Tablet/iPadOS): Delete, Copy, Cut, Duplicate, Recolor,
- * Capture Image (Görsel Al), and Move to Page (Sayfaya Taşı).
+ * shapes/images/strokes on Tablet/iPadOS/iPhone): Delete, Copy, Cut, Duplicate,
+ * Style (Stroke Color, Fill Color, Thickness, Opacity), Screenshot, and Move to Page.
  */
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import {
   ArrowRightLeft,
+  Ban,
   Camera,
   Copy,
   CopyPlus,
   Layers,
   Palette,
+  Plus,
   Scissors,
   SlidersHorizontal,
   Trash2,
@@ -31,8 +33,8 @@ import {
   deleteSelection,
   duplicateSelection,
   moveSelectionToPage,
-  recolorSelection,
   reorderSelectionLayer,
+  styleSelection,
 } from '../../commands/clipboardCommands';
 import { notifyUser } from '../../utils/notify';
 import { ImageEditorModal } from './ImageEditorModal';
@@ -49,6 +51,19 @@ const QUICK_COLORS = [
   '#ef4444',
   '#ec4899',
   '#8b5cf6',
+];
+
+const FILL_COLORS = [
+  '#fef08a',
+  '#bbf7d0',
+  '#bfdbfe',
+  '#fbcfe8',
+  '#fed7aa',
+  '#ddd6fe',
+  '#3b82f6',
+  '#10b981',
+  '#f59e0b',
+  '#ef4444',
 ];
 
 interface LassoActionBarProps {
@@ -75,7 +90,36 @@ export function LassoActionBar({
   const isDrawing = useUIStore((s) => s.isDrawing);
   const singleImage: ImageAnnotation | null =
     annotations.length === 1 && annotations[0].type === 'image' ? annotations[0] : null;
-  const hasColorable = !singleImage && annotations.some((a) => 'color' in a);
+  const hasStrokeColor = annotations.some((a) => 'color' in a && a.type !== 'image');
+  const hasFillableShape = annotations.some(
+    (a) => a.type === 'freeform' || (a.type === 'shape' && a.shapeKind !== 'line' && a.shapeKind !== 'arrow'),
+  );
+  const hasStrokeWidth = annotations.some(
+    (a) => a.type === 'shape' || a.type === 'freeform' || a.type === 'stroke' || a.type === 'highlight',
+  );
+  const hasOpacity = annotations.some((a) => 'opacity' in a);
+  const hasStyleControls = hasStrokeColor || hasFillableShape || hasStrokeWidth || (hasOpacity && !singleImage);
+
+  const primaryAnn = annotations[0];
+  const currentStrokeColor =
+    primaryAnn && 'color' in primaryAnn && typeof primaryAnn.color === 'string'
+      ? primaryAnn.color
+      : '#1a1a2e';
+  const currentFillColor = (() => {
+    const fillable = annotations.find(
+      (a) => a.type === 'freeform' || (a.type === 'shape' && a.shapeKind !== 'line' && a.shapeKind !== 'arrow'),
+    );
+    if (!fillable) return 'transparent';
+    return (fillable.type === 'shape' || fillable.type === 'freeform') ? (fillable.fillColor || 'transparent') : 'transparent';
+  })();
+  const currentThickness = (() => {
+    for (const a of annotations) {
+      if (a.type === 'shape' || a.type === 'freeform') return a.strokeWidth;
+      if (a.type === 'stroke' || a.type === 'highlight') return a.width;
+    }
+    return 2;
+  })();
+  const currentOpacity = primaryAnn && 'opacity' in primaryAnn ? Math.round((primaryAnn.opacity ?? 1) * 100) : 100;
 
   useLayoutEffect(() => {
     const update = () => {
@@ -151,7 +195,7 @@ export function LassoActionBar({
     if (!groupBounds) return;
     const screenRect = pdfRectToScreenBounds(groupBounds, transform);
     const pad = 16;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
     const w = Math.max(24, Math.ceil(screenRect.width + pad * 2));
     const h = Math.max(24, Math.ceil(screenRect.height + pad * 2));
 
@@ -256,14 +300,14 @@ export function LassoActionBar({
             </button>
           </>
         )}
-        {hasColorable && (
+        {hasStyleControls && (
           <button
             type="button"
             className={`${styles.actionBtn} ${subMenu === 'color' ? styles.actionBtnActive : ''}`}
             onClick={() => setSubMenu((m) => (m === 'color' ? null : 'color'))}
           >
             <Palette size={15} />
-            <span>Color</span>
+            <span>{hasFillableShape ? 'Style' : 'Color'}</span>
           </button>
         )}
         <button type="button" className={styles.actionBtn} onClick={() => void handleCaptureImage()}>
@@ -283,22 +327,99 @@ export function LassoActionBar({
       </div>
 
       {subMenu === 'color' && (
-        <div className={styles.subPopover}>
-          <div className={styles.colorRow}>
-            {QUICK_COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={styles.colorDot}
-                style={{ background: c }}
-                aria-label={`Color ${c}`}
-                onClick={() => {
-                  recolorSelection(c);
-                  setSubMenu(null);
-                }}
+        <div className={`${styles.subPopover} ${styles.stylePopover}`}>
+          {hasStrokeColor && (
+            <div className={styles.styleGroup}>
+              <div className={styles.styleLabel}>Stroke Color</div>
+              <div className={styles.colorRow}>
+                <label className={styles.customColorBtn} title="Custom color">
+                  <Plus size={13} strokeWidth={3} />
+                  <input
+                    type="color"
+                    className={styles.hiddenColorInput}
+                    value={currentStrokeColor.startsWith('#') ? currentStrokeColor : '#1a1a2e'}
+                    onChange={(e) => styleSelection({ color: e.target.value })}
+                  />
+                </label>
+                {QUICK_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`${styles.colorDot} ${currentStrokeColor.toLowerCase() === c.toLowerCase() ? styles.colorDotActive : ''}`}
+                    style={{ background: c }}
+                    aria-label={`Color ${c}`}
+                    onClick={() => styleSelection({ color: c })}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {hasFillableShape && (
+            <div className={styles.styleGroup}>
+              <div className={styles.styleLabel}>Fill Color</div>
+              <div className={styles.colorRow}>
+                <button
+                  type="button"
+                  className={`${styles.noFillBtn} ${currentFillColor === 'transparent' ? styles.colorDotActive : ''}`}
+                  title="No Fill"
+                  aria-label="No Fill"
+                  onClick={() => styleSelection({ fillColor: 'transparent' })}
+                >
+                  <Ban size={15} />
+                </button>
+                <label className={styles.customColorBtn} title="Custom fill color">
+                  <Plus size={13} strokeWidth={3} />
+                  <input
+                    type="color"
+                    className={styles.hiddenColorInput}
+                    value={currentFillColor.startsWith('#') ? currentFillColor : '#3b82f6'}
+                    onChange={(e) => styleSelection({ fillColor: e.target.value })}
+                  />
+                </label>
+                {FILL_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`${styles.colorDot} ${currentFillColor.toLowerCase() === c.toLowerCase() ? styles.colorDotActive : ''}`}
+                    style={{ background: c }}
+                    aria-label={`Fill ${c}`}
+                    onClick={() => styleSelection({ fillColor: c })}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {hasStrokeWidth && (
+            <div className={styles.sliderRow}>
+              <span className={styles.sliderLabel}>Thickness:</span>
+              <input
+                type="range"
+                min={1}
+                max={20}
+                step={0.5}
+                value={currentThickness}
+                onChange={(e) => styleSelection({ strokeWidth: Number(e.target.value) })}
               />
-            ))}
-          </div>
+              <span className={styles.sliderValue}>{Math.round(currentThickness * 10) / 10}pt</span>
+            </div>
+          )}
+
+          {hasOpacity && (
+            <div className={styles.sliderRow}>
+              <span className={styles.sliderLabel}>Opacity:</span>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                step={5}
+                value={currentOpacity}
+                onChange={(e) => styleSelection({ opacity: Number(e.target.value) / 100 })}
+              />
+              <span className={styles.sliderValue}>{currentOpacity}%</span>
+            </div>
+          )}
         </div>
       )}
 

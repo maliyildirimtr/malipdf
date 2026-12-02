@@ -621,6 +621,40 @@ function exportShape(
         });
       }
       break;
+
+    case 'triangle':
+      if (rw > 0 && rh > 0) {
+        const triPath = `M ${rw / 2} 0 L ${rw} ${rh} L 0 ${rh} Z`;
+        page.drawSvgPath(triPath, {
+          x: rx,
+          y: ry + rh,
+          borderColor: strokeColor,
+          borderWidth: strokeWidth,
+          borderLineCap: LineCapStyle.Round,
+          color: fillColorParsed,
+          opacity,
+          borderOpacity: opacity,
+          borderDashArray: dashArray,
+        });
+      }
+      break;
+
+    case 'diamond':
+      if (rw > 0 && rh > 0) {
+        const diaPath = `M ${rw / 2} 0 L ${rw} ${rh / 2} L ${rw / 2} ${rh} L 0 ${rh / 2} Z`;
+        page.drawSvgPath(diaPath, {
+          x: rx,
+          y: ry + rh,
+          borderColor: strokeColor,
+          borderWidth: strokeWidth,
+          borderLineCap: LineCapStyle.Round,
+          color: fillColorParsed,
+          opacity,
+          borderOpacity: opacity,
+          borderDashArray: dashArray,
+        });
+      }
+      break;
   }
 }
 
@@ -821,7 +855,7 @@ function validateAnnotation(annotation: Annotation, pageIndex: number): void {
       validatePoint(annotation.startPoint, 'shape startPoint');
       validatePoint(annotation.endPoint, 'shape endPoint');
       assertPositive(annotation.strokeWidth, 'shape stroke width');
-      if (!['line', 'arrow', 'rectangle', 'roundedRect', 'ellipse'].includes(annotation.shapeKind)) {
+      if (!['line', 'arrow', 'rectangle', 'roundedRect', 'ellipse', 'triangle', 'diamond'].includes(annotation.shapeKind)) {
         throw new Error(`Unsupported shape kind: ${String(annotation.shapeKind)}.`);
       }
       if (annotation.fillColor !== 'transparent') parseCssColor(annotation.fillColor);

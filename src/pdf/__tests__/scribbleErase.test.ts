@@ -8,25 +8,25 @@ function makePoints(coords: [number, number][]): InputPoint[] {
 }
 
 describe('scribbleErase (ultra-strict)', () => {
-  it('recognizes a deliberate 5-pass horizontal scratch-out over a word', () => {
+  it('recognizes a deliberate 6-pass horizontal scratch-out over a word', () => {
     const pts: [number, number][] = [];
     for (let pass = 0; pass < 6; pass++) {
-      const yBase = 100 + pass * 6;
+      const yBase = 100 + pass * 5;
       const forward = pass % 2 === 0;
       for (let s = 0; s <= 12; s++) {
         const t = s / 12;
         const x = forward ? 100 + t * 160 : 260 - t * 160;
-        const y = yBase + Math.sin(t * Math.PI) * 2;
+        const y = yBase + Math.sin(t * Math.PI) * 1.5;
         pts.push([x, y]);
       }
     }
     expect(isScribbleGesture(makePoints(pts))).toBe(true);
   });
 
-  it('recognizes a deliberate 5-pass diagonal scratch-out', () => {
+  it('recognizes a deliberate 6-pass diagonal scratch-out', () => {
     const pts: [number, number][] = [];
-    for (let pass = 0; pass < 5; pass++) {
-      const offset = pass * 7;
+    for (let pass = 0; pass < 6; pass++) {
+      const offset = pass * 5;
       const forward = pass % 2 === 0;
       for (let s = 0; s <= 10; s++) {
         const t = s / 10;
@@ -39,7 +39,18 @@ describe('scribbleErase (ultra-strict)', () => {
     expect(isScribbleGesture(makePoints(pts))).toBe(true);
   });
 
-  it('does NOT trigger on cursive handwriting ("mmmm"), loops ("8"), or short letters', () => {
+  it('does NOT trigger on short 3-4 pass strokes, cursive handwriting ("mmmm"), loops ("8"), or writing over text', () => {
+    // 4-pass light zig-zag (too few passes for ultra-strict scribble)
+    const fourPass: [number, number][] = [];
+    for (let pass = 0; pass < 4; pass++) {
+      const forward = pass % 2 === 0;
+      for (let s = 0; s <= 8; s++) {
+        const t = s / 8;
+        fourPass.push([forward ? 100 + t * 60 : 160 - t * 60, 100 + pass * 6]);
+      }
+    }
+    expect(isScribbleGesture(makePoints(fourPass))).toBe(false);
+
     // Cursive "mmmm" moving right
     const cursive: [number, number][] = [];
     for (let i = 0; i <= 60; i++) {
@@ -62,7 +73,7 @@ describe('scribbleErase (ultra-strict)', () => {
     expect(isScribbleGesture(letterZ)).toBe(false);
   });
 
-  it('erases ONLY strokes genuinely crossed multiple times, NEVER adjacent edge-brushed strokes or photos', () => {
+  it('erases ONLY strokes genuinely crossed >= 4 times, NEVER single/double crossings, adjacent strokes, or photos', () => {
     const mkStroke = (id: string, x0: number, y0: number, x1: number, y1: number, locked = false): Annotation => ({
       id,
       pageIndex: 0,
@@ -81,9 +92,10 @@ describe('scribbleErase (ultra-strict)', () => {
       updatedAt: 0,
     });
 
-    const targetWord = mkStroke('target', 100, 200, 180, 204);
-    const neighborRight = mkStroke('neighbor-edge', 184, 198, 260, 202); // sits right next to scribble edge
-    const lockedWord = mkStroke('locked', 110, 202, 170, 202, true);
+    const targetWord = mkStroke('target', 100, 200, 180, 202);
+    const crossedOnceOnly = mkStroke('crossed-once', 100, 240, 220, 242);
+    const neighborRight = mkStroke('neighbor-edge', 186, 198, 260, 202);
+    const lockedWord = mkStroke('locked', 110, 201, 170, 201, true);
     const photo: Annotation = {
       id: 'photo',
       pageIndex: 0,
@@ -100,16 +112,18 @@ describe('scribbleErase (ultra-strict)', () => {
       updatedAt: 0,
     };
 
+    // 6-pass zig-zag oscillating above & below y=201 so it crosses targetWord 5 times
     const scribblePdf = [
-      { x: 95, y: 196 },
-      { x: 182, y: 202 },
-      { x: 98, y: 208 },
-      { x: 182, y: 200 },
-      { x: 96, y: 204 },
-      { x: 180, y: 198 },
+      { x: 95, y: 192 },
+      { x: 182, y: 210 },
+      { x: 96, y: 193 },
+      { x: 182, y: 209 },
+      { x: 96, y: 192 },
+      { x: 181, y: 210 },
+      { x: 97, y: 193 },
     ];
 
-    const hits = findScribbleTargets(scribblePdf, [targetWord, neighborRight, lockedWord, photo], 4);
+    const hits = findScribbleTargets(scribblePdf, [targetWord, crossedOnceOnly, neighborRight, lockedWord, photo], 3);
     expect(hits.map((h) => h.id)).toEqual(['target']);
   });
 });

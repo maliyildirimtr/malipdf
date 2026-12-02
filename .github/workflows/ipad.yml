@@ -128,7 +128,7 @@ jobs:
           elif [[ "${REF_NAME:-}" == ios-v* ]]; then
             VERSION="${REF_NAME#ios-v}"
           else
-            VERSION="1.5"
+            VERSION="$(node -p "require('./package.json').version")"
           fi
           echo "Archiving MARKETING_VERSION=$VERSION BUILD=${{ github.run_number }}"
           key="$RUNNER_TEMP/AuthKey.p8"

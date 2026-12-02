@@ -398,6 +398,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .panelTitle {
@@ -1867,8 +1868,24 @@
     gap: 8px;
   }
 
+  .panelTitleRow {
+    width: 100%;
+    row-gap: 8px;
+    column-gap: 6px;
+  }
+
   .panelTitle {
-    font-size: 20px;
+    font-size: 19px;
+    flex: 1 1 100%;
+  }
+
+  .headerScopeSegment {
+    flex: 1 1 auto;
+  }
+
+  .headerScopeBtn {
+    flex: 1 1 0;
+    justify-content: center;
   }
 
   .panelControls {

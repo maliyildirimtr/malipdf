@@ -785,6 +785,25 @@
   box-shadow: 0 0 0 2px var(--tw-popover-bg), 0 0 0 4px var(--tw-accent);
 }
 
+.noFillSwatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1.5px solid var(--tw-border);
+  background: var(--tw-popover-bg);
+  color: var(--tw-text-muted);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.noFillSwatch:hover {
+  transform: scale(1.1);
+}
+
 .sliderCard {
   display: flex;
   flex-direction: column;

@@ -12,6 +12,7 @@ import {
   Check,
   Circle,
   Crop,
+  Diamond,
   Eraser,
   Focus,
   FolderOpen,
@@ -49,6 +50,7 @@ import {
   TextSelect,
   StickyNote,
   TextCursorInput,
+  Triangle,
   Minimize2,
   Wrench,
   Hash,
@@ -119,6 +121,8 @@ const TOOL_DEFINITIONS: Record<ToolType, ToolDefinition> = {
   rectangle: { icon: Square, commandId: 'tool.rectangle' },
   roundedRect: { icon: RectangleHorizontal, commandId: 'tool.rectangle' },
   ellipse: { icon: Circle, commandId: 'tool.ellipse' },
+  triangle: { icon: Triangle, commandId: 'tool.triangle' },
+  diamond: { icon: Diamond, commandId: 'tool.diamond' },
   freeform: { icon: Hexagon, commandId: 'tool.freeform' },
   lasso: { icon: LassoSelect, commandId: 'tool.lasso' },
   textMarkup: { icon: TextSelect, commandId: 'tool.textMarkup' },
@@ -570,6 +574,19 @@ export function MainRibbon({ onCommand, canExecute }: MainRibbonProps) {
               </div>
               <PropertySeparator />
               <WidthControl value={toolOptions.eraser.size} constraint={TOOL_WIDTH_CONSTRAINTS.highlighter} onChange={(size) => updateEraserOptions({ size })} onCommit={(size) => updateEraserOptions({ size })} />
+              <PropertySeparator />
+              <PropertyToggle
+                label="Return to Previous Tool"
+                shortLabel="Auto-Return"
+                pressed={toolOptions.eraser.returnToPreviousTool ?? false}
+                onChange={(returnToPreviousTool) => updateEraserOptions({ returnToPreviousTool })}
+              />
+              <PropertyToggle
+                label="Scribble to Erase"
+                shortLabel="Scribble Erase"
+                pressed={toolOptions.pen.scribbleToErase !== false}
+                onChange={(scribbleToErase) => updatePenOptions({ scribbleToErase })}
+              />
             </>
           )}
 
@@ -724,7 +741,7 @@ function ToolButton({ tool, activeTool, onCommand, enabled }: { tool: ToolType; 
   );
 }
 
-const RIBBON_SHAPES: readonly ToolType[] = ['line', 'arrow', 'rectangle', 'ellipse', 'freeform'];
+const RIBBON_SHAPES: readonly ToolType[] = ['line', 'arrow', 'rectangle', 'ellipse', 'triangle', 'diamond', 'freeform'];
 
 /**
  * One button for all shapes: it draws the last shape used, and the arrow
@@ -956,9 +973,9 @@ function useDismissableDetails(ref: React.RefObject<HTMLDetailsElement>) {
 }
 
 function isShapeTool(tool: ToolType): boolean {
-  return tool === 'line' || tool === 'arrow' || tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipse' || tool === 'freeform';
+  return tool === 'line' || tool === 'arrow' || tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipse' || tool === 'triangle' || tool === 'diamond' || tool === 'freeform';
 }
 
 function isClosedShape(tool: ToolType): boolean {
-  return tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipse' || tool === 'freeform';
+  return tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipse' || tool === 'triangle' || tool === 'diamond' || tool === 'freeform';
 }

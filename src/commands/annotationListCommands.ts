@@ -37,7 +37,7 @@ export function describeAnnotation(annotation: Annotation): string {
       const text = annotation.content.replace(/\s+/g, ' ').trim();
       return text.length > 28 ? `${text.slice(0, 28)}…` : text || 'Text';
     }
-    case 'shape': return ({ line: 'Line', arrow: 'Arrow', rectangle: 'Rectangle', roundedRect: 'Rounded rectangle', ellipse: 'Ellipse' })[annotation.shapeKind];
+    case 'shape': return ({ line: 'Line', arrow: 'Arrow', rectangle: 'Rectangle', roundedRect: 'Rounded rectangle', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond' })[annotation.shapeKind];
     case 'freeform': return 'Polygon';
     case 'image': return 'Image';
     case 'markup': {

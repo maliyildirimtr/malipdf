@@ -57,7 +57,26 @@ function hasNativeICloudBridge(): boolean {
   return Boolean((window as WebKitWindow).webkit?.messageHandlers?.malipdfICloud);
 }
 
-function callNativeICloud(op: string, extra?: Record<string, unknown>): Promise<NativeICloudReply> {
+let bridgeWaitedOnce = false;
+
+async function ensureNativeICloudBridge(): Promise<boolean> {
+  if (hasNativeICloudBridge()) return true;
+  if (typeof window === 'undefined') return false;
+  const isTest = Boolean(
+    (globalThis as { process?: { env?: { VITEST?: string; NODE_ENV?: string } } }).process?.env?.VITEST
+    || (typeof import.meta !== 'undefined' && (import.meta as { env?: { MODE?: string } }).env?.MODE === 'test'),
+  );
+  if (isTest || bridgeWaitedOnce) return false;
+  bridgeWaitedOnce = true;
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 120));
+    if (hasNativeICloudBridge()) return true;
+  }
+  return hasNativeICloudBridge();
+}
+
+async function callNativeICloud(op: string, extra?: Record<string, unknown>): Promise<NativeICloudReply> {
+  await ensureNativeICloudBridge();
   const win = window as WebKitWindow;
   const handler = win.webkit?.messageHandlers?.malipdfICloud;
   if (!handler) {
@@ -76,7 +95,7 @@ function callNativeICloud(op: string, extra?: Record<string, unknown>): Promise<
   return new Promise<NativeICloudReply>((resolve, reject) => {
     const timer = setTimeout(() => {
       if (pendingNative.delete(id)) reject(new Error('iCloud request timed out.'));
-    }, 20000);
+    }, 35000);
     pendingNative.set(id, {
       resolve: (r) => { clearTimeout(timer); resolve(r); },
       reject: (e) => { clearTimeout(timer); reject(e); },
@@ -110,7 +129,7 @@ export class ICloudSyncAdapter implements SyncAdapter {
 
   async isAvailable(): Promise<boolean> {
     if (isIpadApp()) {
-      if (!hasNativeICloudBridge()) return false;
+      if (!(await ensureNativeICloudBridge())) return false;
       try {
         const res = await callNativeICloud('status');
         return Boolean(res.available);
@@ -131,7 +150,7 @@ export class ICloudSyncAdapter implements SyncAdapter {
 
   async connect(): Promise<boolean> {
     if (isIpadApp()) {
-      if (!hasNativeICloudBridge()) throw new Error(noBridgeMessage());
+      if (!(await ensureNativeICloudBridge())) throw new Error(noBridgeMessage());
       const res = await callNativeICloud('status');
       if (!res.available) {
         throw new Error(icloudOffMessage());

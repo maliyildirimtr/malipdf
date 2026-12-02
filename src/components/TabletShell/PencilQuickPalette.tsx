@@ -146,7 +146,7 @@ export function PencilQuickPalette({
           <button
             type="button"
             className={`${styles.toolTile} ${
-              activeTool === 'rectangle' || activeTool === 'ellipse' || activeTool === 'line' || activeTool === 'arrow'
+              activeTool === 'rectangle' || activeTool === 'roundedRect' || activeTool === 'ellipse' || activeTool === 'triangle' || activeTool === 'diamond' || activeTool === 'line' || activeTool === 'arrow' || activeTool === 'freeform'
                 ? styles.toolTileActive
                 : ''
             }`}
