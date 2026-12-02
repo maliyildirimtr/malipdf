@@ -21,15 +21,15 @@ export function Hero() {
 
       <div className="container--wide hero__container">
         <div className="hero__text">
-          <p className="hero__eyebrow">Native on Mac · iPad · Windows</p>
+          <p className="hero__eyebrow">Native on Mac · iPad · iPhone · Windows</p>
           <h1 id="hero-title" className="hero__headline">
             Your PDFs.<br />
             <em className="hero__headline-em">Your workspace.</em>
           </h1>
           <p className="hero__description">
-            Write naturally with Apple Pencil on iPad, teach from lecture slides,
-            and work across tabs on Mac and Windows — with optional iCloud Drive
-            and Google Drive sync where you stay in control.
+            Write naturally with crisp Retina Apple Pencil ink on iPad, review and mark up
+            notes on iPhone, and work across tabs on Mac and Windows — with real-time
+            iCloud Drive and desktop Cloud Folder sync where you stay in control.
           </p>
 
           <div className="hero__actions">
@@ -56,7 +56,7 @@ export function Hero() {
             </a>
           </div>
           <p className="hero__notice">
-            Free for macOS, iPadOS &amp; Windows · Optional iCloud Drive &amp; Google Drive sync.
+            Free v1.8.0 for macOS, iPadOS, iOS &amp; Windows · Real-time iCloud Drive &amp; Cloud Folder sync.
           </p>
         </div>
 
@@ -94,8 +94,8 @@ export function Hero() {
             <svg viewBox="0 0 74 62" fill="none"><path d="M4 6c30 4 48 20 60 45M53 45l11 7 3-13" /></svg>
           </div>
           <div className="hero__note hero__note--organize">Organize.<br />Understand.<br />Make it yours.</div>
-          <div className="hero__note hero__note--context">Mac · iPad<br />Windows</div>
-          <div className="hero__checklist"><span>Apple Pencil</span><span>iCloud &amp; Drive</span><span>Offline-first</span></div>
+          <div className="hero__note hero__note--context">Mac · iPad<br />iPhone · Win</div>
+          <div className="hero__checklist"><span>Apple Pencil</span><span>iCloud Sync</span><span>Offline-first</span></div>
           <span className="hero__cross hero__cross--one" />
           <span className="hero__cross hero__cross--two" />
         </div>

@@ -26,7 +26,7 @@ export function DownloadPage() {
       case 'ios':
         return {
           osName: 'iPadOS & iOS (Universal)',
-          version: 'v1.5',
+          version: `v${downloads.version}`,
           meta: ipadAppStore.meta,
           label: ipadAppStore.fullLabel,
           url: ipadAppStore.url,
@@ -104,9 +104,9 @@ export function DownloadPage() {
               MaliPDF for <em className="dl-hero__em">every device.</em>
             </h1>
             <p className="dl-hero__subtitle">
-              Choose your operating system below. Every edition works completely offline
-              with standard PDF files — and optionally syncs your Cloud library across
-              ecosystems via iCloud Drive, Google Drive, or OneDrive.
+              Choose your operating system below. Every edition runs unified v{downloads.version} completely offline
+              with standard PDF files — and optionally syncs your Cloud library in real time via
+              iCloud Drive (Mac · iPad · iPhone) or desktop Cloud Folders (OneDrive, Google Drive Desktop, Dropbox).
             </p>
           </div>
 
@@ -236,14 +236,14 @@ export function DownloadPage() {
                   <div>
                     <div className="dl-os-card__title-row">
                       <h3>iPadOS &amp; iOS</h3>
-                      <span className="dl-version-tag">Universal v1.5</span>
+                      <span className="dl-version-tag">Universal v{downloads.version}</span>
                     </div>
                     <p className="dl-os-card__req">iPadOS &amp; iOS 16.0 or later · iPhone, iPad &amp; Apple Pencil Pro</p>
                   </div>
                 </div>
 
                 <p className="dl-os-card__desc">
-                  Universal app for iPad and iPhone — tactile notebook &amp; PDF studio with Apple Pencil Double-Tap &amp; Squeeze on iPad, responsive pocket annotation on iPhone, and instant Device ⇄ iCloud Drive sync.
+                  Universal app for iPad and iPhone — crisp Retina ink, Apple Pencil Double-Tap &amp; Squeeze, Hold-to-Shape with fill &amp; opacity, Scribble-to-Erase, clean iPhone Preview/Edit mode, and real-time Device ⇄ iCloud Drive sync.
                 </p>
 
                 <div className="dl-channels">
@@ -392,7 +392,7 @@ export function DownloadPage() {
                   </tr>
                   <tr>
                     <td><strong>iPadOS</strong></td>
-                    <td><code>v1.5</code></td>
+                    <td><code>v{downloads.version}</code></td>
                     <td>Apple App Store</td>
                     <td>iPadOS 16+ · Apple Pencil / Pro</td>
                     <td><span className="dl-status dl-status--live">Available</span></td>
@@ -406,7 +406,7 @@ export function DownloadPage() {
                   </tr>
                   <tr>
                     <td><strong>iOS (iPhone)</strong></td>
-                    <td><code>v1.5</code></td>
+                    <td><code>v{downloads.version}</code></td>
                     <td>Apple App Store (Universal)</td>
                     <td>iOS 16+ · All modern iPhones</td>
                     <td><span className="dl-status dl-status--live">Available</span></td>

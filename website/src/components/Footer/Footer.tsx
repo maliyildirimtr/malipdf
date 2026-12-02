@@ -37,7 +37,7 @@ export function Footer() {
               PDF annotation for serious work.
             </p>
             <p className="footer__desc">
-              A native PDF &amp; notebook workspace for Mac, iPad with Apple Pencil, and Windows — built for students, lecturers, engineers, and researchers.
+              A native PDF &amp; notebook workspace for Mac, iPad with Apple Pencil, iPhone, and Windows — built for students, lecturers, engineers, and researchers.
             </p>
           </div>
 

@@ -4,7 +4,7 @@ const tools = [
   {
     name: 'Pen',
     icon: '✏️',
-    description: 'Freehand drawing directly on PDF pages. Adjustable stroke weight.',
+    description: 'Crisp Retina anti-aliased ink with pressure/tilt nibs, Hold-to-Shape, and optional Scribble-to-Erase.',
     category: 'draw',
   },
   {
@@ -22,7 +22,7 @@ const tools = [
   {
     name: 'Shapes',
     icon: '□',
-    description: 'Rectangles, ellipses and lines for clear diagrams.',
+    description: 'Lines, rectangles, rounded rectangles, ellipses, triangles & diamonds with custom fill color and opacity.',
     category: 'draw',
   },
   {
@@ -52,7 +52,7 @@ const tools = [
   {
     name: 'Eraser',
     icon: '◻',
-    description: 'Remove specific annotation strokes with precision.',
+    description: 'Precision stroke & area eraser with optional auto-return to your previous tool.',
     category: 'edit',
   },
   {
@@ -151,7 +151,7 @@ export function AnnotationShowcase() {
               </div>
 
               <p className="annotation__ws-label" aria-hidden="true">
-                Placeholder — insert real screenshot here
+                Vector PDF Annotation Engine · 100% Editable Ink
               </p>
             </div>
           </div>

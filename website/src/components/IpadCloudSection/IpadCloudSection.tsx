@@ -3,20 +3,20 @@ import './IpadCloudSection.css';
 
 const ipadHighlights = [
   {
-    title: 'Apple Pencil & Pencil Pro',
-    body: 'Curvature-adaptive liquid ink, pressure & tilt fountain/calligraphy nibs, Double-Tap eraser toggle, and Pencil Pro Squeeze palette.',
+    title: 'Apple Pencil Pro & Retina Ink',
+    body: 'Crisp Retina anti-aliased ink, pressure & tilt nibs, smart Hold-to-Shape with fill & opacity, Scribble-to-Erase, Double-Tap eraser with auto-return, and Pencil Pro Squeeze palette.',
   },
   {
-    title: 'Notebooks, Templates & Endless Page',
-    body: 'Create lined, grid, dotted, millimetric, or Cornell notebooks with custom covers — or extend any PDF page downward as you write.',
+    title: 'iPhone Preview & Pocket Editing',
+    body: 'Open PDFs on iPhone in clean distraction-free Preview Mode, flip Edit PDF on anytime for quick finger annotations, and pinch-zoom effortlessly.',
   },
   {
-    title: 'Built-in Image Studio',
-    body: 'Crop, enhance scanned handouts, remove white backgrounds, censor sensitive lines, and drag selections seamlessly across pages.',
+    title: 'Notebooks, Templates & Image Studio',
+    body: 'Create lined, grid, dotted, millimetric, or Cornell notebooks — or crop, enhance scanned handouts, remove white backgrounds, and censor details in Image Studio.',
   },
   {
-    title: 'Device-Only or Cloud — Your Choice',
-    body: 'Switch between This Device and Cloud right from your library. Sync selected notebooks across Mac, iPad, and Windows via iCloud Drive or Google Drive.',
+    title: 'Real-Time Device ⇄ iCloud Drive Sync',
+    body: 'Keep private files strictly on This Device, or switch to Cloud mode for conflict-free live sync across Mac, iPad, and iPhone via iCloud Drive (plus OneDrive / Google Drive Desktop / Dropbox on desktop).',
   },
 ];
 
@@ -27,16 +27,17 @@ export function IpadCloudSection() {
         <div className="ipad-cloud__layout">
           {/* Left column: copy + highlights */}
           <div className="ipad-cloud__copy reveal">
-            <span className="section-eyebrow">iPadOS &amp; Cross-Device Sync</span>
+            <span className="section-eyebrow">iPadOS, iOS &amp; Cross-Device Sync</span>
             <h2 id="ipad-cloud-heading" className="ipad-cloud__title">
               Handwrite on iPad.<br />
+              Review on iPhone.<br />
               Continue on Mac &amp; Windows.
             </h2>
             <p className="ipad-cloud__lead">
-              MaliPDF brings a tactile iPadOS notebook and PDF studio together with
+              MaliPDF 1.8 brings a tactile iPadOS &amp; iOS notebook and PDF studio together with
               the full desktop editor. Keep private files strictly on your device, or
-              flip into Cloud mode to keep folders and editable ink in sync through
-              your own iCloud Drive or Google Drive — with zero subscriptions.
+              flip into Cloud mode to keep folders and editable ink in sync in real time
+              through your own iCloud Drive or desktop Cloud Folder — with zero subscriptions.
             </p>
 
             <div className="ipad-cloud__cards">
@@ -55,7 +56,7 @@ export function IpadCloudSection() {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Get MaliPDF for iPad &amp; Desktop →
+                Get MaliPDF for iPad, iPhone &amp; Desktop →
               </a>
               <span className="ipad-cloud__cta-meta">{ipadAppStore.meta}</span>
             </div>
@@ -165,9 +166,9 @@ export function IpadCloudSection() {
             </div>
 
             <div className="ipad-cloud__ecosystems">
-              <span> iCloud Drive (Mac · iPad)</span>
-              <span>☁️ Google Drive (iPad · Windows · Mac)</span>
-              <span>📁 OneDrive &amp; Dropbox</span>
+              <span> iCloud Drive (Mac · iPad · iPhone)</span>
+              <span>📁 Cloud Folders (OneDrive · Google Drive · Dropbox)</span>
+              <span>🔒 100% Offline Local Mode</span>
             </div>
           </div>
         </div>

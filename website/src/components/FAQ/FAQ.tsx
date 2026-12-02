@@ -6,13 +6,13 @@ const faqs = [
     id: 'what-is',
     question: 'What is MaliPDF?',
     answer:
-      'MaliPDF is a native PDF annotation and notebook workspace for Apple silicon Macs, iPad (with full Apple Pencil & Pencil Pro support), and Windows. Draw, highlight, add LaTeX formulas, edit images, and organize notebooks — with zero accounts or subscriptions.',
+      'MaliPDF 1.8 is a native PDF annotation and notebook workspace for Apple silicon Macs, iPad (with full Apple Pencil & Pencil Pro support), iPhone, and Windows. Draw with crisp Retina ink, create shapes with fill and opacity, add LaTeX formulas, edit images, and organize notebooks — with zero accounts or subscriptions.',
   },
   {
     id: 'ipad-sync',
-    question: 'How does syncing work between Mac, iPad, and Windows?',
+    question: 'How does syncing work between Mac, iPad, iPhone, and Windows?',
     answer:
-      'Your library includes a simple Device ⇄ Cloud switch. Files in This Device mode stay strictly local and are never uploaded. Files created in or moved to Cloud mode sync automatically through your own iCloud Drive (Mac & iPad) or Google Drive / OneDrive (iPad, Windows & Mac) with conflict protection.',
+      'Your library includes a simple Device ⇄ Cloud switch. Files in This Device mode stay strictly local and are never uploaded. Files created in or moved to Cloud mode sync automatically in real time through your own iCloud Drive across Mac, iPad, and iPhone (plus iCloud for Windows, OneDrive, Google Drive Desktop, or Dropbox via Desktop Cloud Folders) with conflict protection.',
   },
   {
     id: 'modifies-pdf',
@@ -36,13 +36,13 @@ const faqs = [
     id: 'offline',
     question: 'Does it work completely offline?',
     answer:
-      'Yes. MaliPDF is offline-first on Mac, iPad, and Windows. No internet connection or user account is required to read, create notebooks, annotate, or save your work.',
+      'Yes. MaliPDF is offline-first on Mac, iPad, iPhone, and Windows. No internet connection or user account is required to read, create notebooks, annotate, or save your work.',
   },
   {
     id: 'windows',
     question: 'Where can I download MaliPDF?',
     answer:
-      'MaliPDF is available on the App Store for Mac and iPad, and on the Microsoft Store for Windows 10 and 11, with automatic store updates.',
+      'MaliPDF is available on the App Store for Mac, iPad, and iPhone, on the Microsoft Store for Windows 10 and 11, and as a Developer ID signed macOS .dmg installer — all unified on v1.8.0.',
   },
 ];
 

@@ -16,7 +16,7 @@ export function DownloadSection() {
               Start annotating today.
             </h2>
             <p className="download__body">
-              Explore all official store editions and installers for macOS, iPadOS, and Windows — organized by operating system and release version.
+              Explore all official store editions and installers for macOS, iPadOS, iOS (iPhone), and Windows — unified on v{downloads.version}.
             </p>
 
             <div className="download__cta-single">
@@ -36,17 +36,17 @@ export function DownloadSection() {
             </div>
 
             <p className="download__version">
-              Latest Desktop v{downloads.version} · iPadOS v1.2
+              Unified Release v{downloads.version} · macOS · iPadOS · iOS · Windows
             </p>
 
             {/* Trust indicators */}
             <div className="download__trust">
               {[
                 'macOS · App Store & DMG',
-                'iPadOS · App Store',
+                'iPad & iPhone · Universal App Store',
                 'Windows · Microsoft Store',
-                'iPhone & Android (Upcoming)',
-                'Offline-first + Optional Cloud Sync',
+                'Android (Planned)',
+                'Offline-first + Real-Time iCloud Sync',
               ].map((item) => (
                 <span className="download__trust-item" key={item}>
                   <span className="download__trust-dot" aria-hidden="true" />
