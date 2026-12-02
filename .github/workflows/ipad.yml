@@ -84,9 +84,10 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          # Omit --no-save so Capacitor plugins are recorded in the runner's
-          # package.json and discovered/linked by `npx cap sync ios`.
-          npm install --no-package-lock $CAPACITOR
+          # Keep package-lock.json so npm preserves already-locked transitive deps
+          # (avoiding transient upstream registry breaks) while recording Capacitor
+          # plugins in package.json for `npx cap sync ios`.
+          npm install --no-audit --no-fund $CAPACITOR
 
       - name: Build web app
         run: GITHUB_SHA="$(git rev-parse HEAD)" npm run build:vite
