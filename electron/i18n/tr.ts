@@ -947,6 +947,7 @@ export const TR: Readonly<Record<string, string>> = {
   'New Folder': 'Yeni Klasör',
   'Edit Folder': 'Klasörü Düzenle',
   'Delete Folder': 'Klasörü Sil',
+  Sort: 'Sırala',
   'Rename Document': 'Belgeyi Yeniden Adlandır',
   'Document name': 'Belge adı',
   'Folder name': 'Klasör adı',

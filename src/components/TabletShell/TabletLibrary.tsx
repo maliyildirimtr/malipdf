@@ -3,7 +3,7 @@
  * note-taking apps, wired directly to MaliPDF's PDF engine and library store.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -215,9 +215,12 @@ export function TabletLibrary() {
   const [detectedFolders, setDetectedFolders] = useState<DetectedCloudFolder[]>([]);
   const [chosenFolderPath, setChosenFolderPath] = useState<string>(syncFolderPath ?? '');
   const [connectingCloud, setConnectingCloud] = useState(false);
-  const [isCompactPhone, setIsCompactPhone] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640);
+  const [isCompactPhone, setIsCompactPhone] = useState(
+    () => typeof window !== 'undefined' && (window.innerWidth < 640 || window.innerHeight < 500),
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void initialize();
@@ -235,9 +238,9 @@ export function TabletLibrary() {
     }).catch(() => {});
   }, [isDesktopElectron, chosenFolderPath]);
 
-  // Track compact phone width for device icon
+  // Track compact phone width/height for device icon & bottom action sheet
   useEffect(() => {
-    const onResize = () => setIsCompactPhone(window.innerWidth < 640);
+    const onResize = () => setIsCompactPhone(window.innerWidth < 640 || window.innerHeight < 500);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -478,9 +481,33 @@ export function TabletLibrary() {
   ) => {
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const x = Math.min(window.innerWidth - 228, Math.max(12, rect.left - 160));
-    const y = Math.min(window.innerHeight - 280, Math.max(12, rect.bottom + 6));
+    const estHeight = state.kind === 'doc' ? 450 : 190;
+    const estWidth = 228;
+    const x = Math.min(window.innerWidth - estWidth - 12, Math.max(12, rect.left - 160));
+    const y = Math.min(window.innerHeight - Math.min(estHeight, window.innerHeight - 24) - 12, Math.max(12, rect.bottom + 6));
     setMenu({ ...state, x, y } as ContextMenuState);
+  };
+
+  // Clamp desktop/iPad context popover strictly inside the viewport after mount
+  // so tall menus (like the 10-item document menu) never clip below the screen.
+  useLayoutEffect(() => {
+    if (!menu || isCompactPhone) return;
+    const el = popoverRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const margin = 12;
+    const maxLeft = Math.max(margin, window.innerWidth - rect.width - margin);
+    const maxTop = Math.max(margin, window.innerHeight - rect.height - margin);
+    const nextX = Math.min(maxLeft, Math.max(margin, menu.x));
+    const nextY = Math.min(maxTop, Math.max(margin, menu.y));
+    if (Math.abs(nextX - menu.x) > 1 || Math.abs(nextY - menu.y) > 1) {
+      setMenu((prev) => (prev ? { ...prev, x: nextX, y: nextY } : prev));
+    }
+  }, [menu, isCompactPhone]);
+
+  const confirmDeleteAction = async (enMessage: string, trMessage: string, confirmLabel: string): Promise<boolean> => {
+    const { askConfirm } = await import('../../platform/ipadDialogs');
+    return askConfirm(language === 'tr' ? trMessage : enMessage, confirmLabel);
   };
 
   const openNewFolderModal = () => {
@@ -1003,7 +1030,13 @@ export function TabletLibrary() {
                 <button
                   type="button"
                   className={styles.dangerPillBtn}
-                  onClick={() => void emptyTrash()}
+                  onClick={() => {
+                    void confirmDeleteAction(
+                      `Permanently delete all ${trashCount} items in Trash? This cannot be undone.`,
+                      `Çöp kutusundaki ${trashCount} belge kalıcı olarak silinsin mi? Bu işlem geri alınamaz.`,
+                      'Empty Trash',
+                    ).then((ok) => { if (ok) void emptyTrash(); });
+                  }}
                 >
                   <Trash2 size={14} />
                   <span>Empty Trash</span>
@@ -1376,7 +1409,18 @@ export function TabletLibrary() {
                 type="button"
                 className={styles.dangerPillBtn}
                 onClick={async () => {
-                  await trashDocuments(Array.from(selectedIds));
+                  const ids = Array.from(selectedIds);
+                  const ok = await confirmDeleteAction(
+                    ids.length === 1
+                      ? 'Are you sure you want to move the selected document to Trash?'
+                      : `Are you sure you want to move ${ids.length} selected documents to Trash?`,
+                    ids.length === 1
+                      ? 'Seçili belge çöp kutusuna taşınsın mı?'
+                      : `Seçili ${ids.length} belge çöp kutusuna taşınsın mı?`,
+                    'Delete',
+                  );
+                  if (!ok) return;
+                  await trashDocuments(ids);
                   setSelectedIds(new Set());
                   setSelectMode(false);
                 }}
@@ -1469,14 +1513,46 @@ export function TabletLibrary() {
         </main>
       </div>
 
-      {/* ── Floating Context Popover Menus ── */}
+      {/* ── Floating Context Popover Menus (Bottom Action Sheet on Phone) ── */}
       {menu && (
-        <div
-          className={styles.popoverMenu}
-          style={{ left: menu.x, top: menu.y }}
-          data-lib-popover="true"
-          role="menu"
-        >
+        <>
+          {isCompactPhone && (
+            <div
+              className={styles.popoverBackdrop}
+              aria-hidden="true"
+              onClick={() => setMenu(null)}
+            />
+          )}
+          <div
+            ref={popoverRef}
+            className={`${styles.popoverMenu} ${isCompactPhone ? styles.popoverMenuSheet : ''}`}
+            style={isCompactPhone ? undefined : { left: menu.x, top: menu.y }}
+            data-lib-popover="true"
+            role="menu"
+          >
+            {isCompactPhone && (
+              <div className={styles.popoverSheetHeader}>
+                <span className={styles.popoverSheetHandle} aria-hidden="true" />
+                <div className={styles.popoverSheetTitleRow}>
+                  <span className={styles.popoverSheetTitle} data-no-translate={menu.kind !== 'sort' ? '' : undefined}>
+                    {menu.kind === 'doc'
+                      ? displayDocName(menu.item.title)
+                      : menu.kind === 'folder'
+                        ? menu.folder.name
+                        : 'Sort'}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.popoverSheetClose}
+                    aria-label="Close"
+                    onClick={() => setMenu(null)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className={styles.popoverMenuScroll}>
           {menu.kind === 'sort' && (
             <>
               {([
@@ -1527,8 +1603,13 @@ export function TabletLibrary() {
                 type="button"
                 className={`${styles.menuItem} ${styles.menuItemDanger}`}
                 onClick={() => {
-                  void deleteFolder(menu.folder.id);
+                  const target = menu.folder;
                   setMenu(null);
+                  void confirmDeleteAction(
+                    `Delete folder "${target.name}"? Documents inside will move to Home Folder.`,
+                    `"${target.name}" klasörü silinsin mi? İçindeki belgeler Ana Klasör'e taşınır.`,
+                    'Delete Folder',
+                  ).then((ok) => { if (ok) void deleteFolder(target.id); });
                 }}
               >
                 <Trash2 size={16} />
@@ -1632,8 +1713,13 @@ export function TabletLibrary() {
                 type="button"
                 className={`${styles.menuItem} ${styles.menuItemDanger}`}
                 onClick={() => {
+                  const target = menu.item;
                   setMenu(null);
-                  void trashDocument(menu.item.id);
+                  void confirmDeleteAction(
+                    `Are you sure you want to move "${displayDocName(target.title)}" to Trash?`,
+                    `"${displayDocName(target.title)}" çöp kutusuna taşınsın mı?`,
+                    'Move to Trash',
+                  ).then((ok) => { if (ok) void trashDocument(target.id); });
                 }}
               >
                 <Trash2 size={16} />
@@ -1645,13 +1731,11 @@ export function TabletLibrary() {
                 onClick={() => {
                   const target = menu.item;
                   setMenu(null);
-                  void import('../../platform/ipadDialogs').then(async ({ askConfirm }) => {
-                    const ok = await askConfirm(
-                      `"${displayDocName(target.title)}" kalıcı olarak silinsin mi?`,
-                      'Delete Permanently',
-                    );
-                    if (ok) await permanentlyDeleteDocument(target.id);
-                  });
+                  void confirmDeleteAction(
+                    `Permanently delete "${displayDocName(target.title)}"? This cannot be undone.`,
+                    `"${displayDocName(target.title)}" kalıcı olarak silinsin mi? Bu işlem geri alınamaz.`,
+                    'Delete Permanently',
+                  ).then((ok) => { if (ok) void permanentlyDeleteDocument(target.id); });
                 }}
               >
                 <Trash2 size={16} />
@@ -1677,8 +1761,13 @@ export function TabletLibrary() {
                 type="button"
                 className={`${styles.menuItem} ${styles.menuItemDanger}`}
                 onClick={() => {
+                  const target = menu.item;
                   setMenu(null);
-                  void permanentlyDeleteDocument(menu.item.id);
+                  void confirmDeleteAction(
+                    `Permanently delete "${displayDocName(target.title)}"? This cannot be undone.`,
+                    `"${displayDocName(target.title)}" kalıcı olarak silinsin mi? Bu işlem geri alınamaz.`,
+                    'Delete Permanently',
+                  ).then((ok) => { if (ok) void permanentlyDeleteDocument(target.id); });
                 }}
               >
                 <Trash2 size={16} />
@@ -1686,7 +1775,9 @@ export function TabletLibrary() {
               </button>
             </>
           )}
-        </div>
+            </div>
+          </div>
+        </>
       )}
 
       {/* ── Clean iPadOS Modals (Cloud Onboarding, New/Edit Folder, Rename Doc, Move to Folder) ── */}

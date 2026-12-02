@@ -1257,9 +1257,20 @@
   z-index: 30;
 }
 
+.popoverBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 895;
+}
+
 .popoverMenu {
   position: fixed;
   min-width: 210px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
   padding: 6px;
   border-radius: 16px;
   background: var(--lib-surface-strong);
@@ -1269,8 +1280,88 @@
   box-shadow: var(--lib-shadow-lg);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  overflow: hidden;
   z-index: 900;
+}
+
+.popoverMenuScroll {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  min-height: 0;
+}
+
+.popoverMenuSheet {
+  left: 10px;
+  right: 10px;
+  bottom: max(12px, var(--ios-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  top: auto;
+  min-width: 0;
+  max-width: none;
+  max-height: min(74dvh, calc(100dvh - 76px));
+  padding: 8px 8px 10px;
+  border-radius: 22px;
+}
+
+.popoverMenuSheet .menuItem {
+  min-height: 46px;
+  font-size: 15px;
+  padding: 0 14px;
+}
+
+.popoverSheetHeader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--lib-border);
+  flex-shrink: 0;
+}
+
+.popoverSheetHandle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--lib-text-tertiary);
+  opacity: 0.45;
+}
+
+.popoverSheetTitleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 0 4px;
+}
+
+.popoverSheetTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--lib-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popoverSheetClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: none;
+  background: var(--lib-surface);
+  color: var(--lib-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .menuItem {
