@@ -211,6 +211,7 @@ export function MainRibbon({ onCommand, canExecute }: MainRibbonProps) {
 
   const activeDefinition = TOOL_DEFINITIONS[activeTool];
   const activeCommand = APP_COMMANDS[activeDefinition.commandId];
+  const activeToolLabel = activeTool === 'roundedRect' ? 'Rounded Rectangle' : activeCommand.shortLabel;
   const ActiveToolIcon = activeDefinition.icon;
 
   React.useLayoutEffect(() => {
@@ -396,11 +397,11 @@ export function MainRibbon({ onCommand, canExecute }: MainRibbonProps) {
         </ToolbarGroup>
       </div>
 
-      <div className={styles.propertyShelf} data-keeps-selection role="toolbar" aria-label={`${activeCommand.shortLabel} properties`}>
-        <div className={styles.toolIdentity} aria-label={`Active tool: ${activeCommand.shortLabel}`}>
+      <div className={styles.propertyShelf} data-keeps-selection role="toolbar" aria-label={`${activeToolLabel} properties`}>
+        <div className={styles.toolIdentity} aria-label={`Active tool: ${activeToolLabel}`}>
           <ActiveToolIcon size={17} aria-hidden="true" />
-          <strong>{activeCommand.shortLabel}</strong>
-          {activeCommand.shortcut && <kbd>{activeCommand.shortcut}</kbd>}
+          <strong>{activeToolLabel}</strong>
+          {activeTool !== 'roundedRect' && activeCommand.shortcut && <kbd>{activeCommand.shortcut}</kbd>}
         </div>
         <ToolbarSeparator compact />
 
@@ -741,11 +742,11 @@ function ToolButton({ tool, activeTool, onCommand, enabled }: { tool: ToolType; 
   );
 }
 
-const RIBBON_SHAPES: readonly ToolType[] = ['line', 'arrow', 'rectangle', 'ellipse', 'triangle', 'diamond', 'freeform'];
+const RIBBON_SHAPES: readonly ToolType[] = ['line', 'arrow', 'rectangle', 'roundedRect', 'ellipse', 'triangle', 'diamond', 'freeform'];
 
 /**
  * One button for all shapes: it draws the last shape used, and the arrow
- * next to it picks another (line, arrow, rectangle, ellipse, polygon).
+ * next to it picks another (line, arrow, rectangle, rounded rectangle, ellipse, triangle, diamond, polygon).
  */
 function ShapeSplitButton({ activeTool, onCommand, enabled }: { activeTool: ToolType; onCommand: (commandId: AppCommandId) => void; enabled: boolean }) {
   const lastShapeTool = useUIStore((state) => state.lastShapeTool);
@@ -757,13 +758,22 @@ function ShapeSplitButton({ activeTool, onCommand, enabled }: { activeTool: Tool
   const command = APP_COMMANDS[definition.commandId];
   const Icon = definition.icon;
   const selected = RIBBON_SHAPES.includes(activeTool);
-  const title = command.shortcut ? `${command.shortLabel} (${command.shortcut})` : command.shortLabel;
+  const currentLabel = current === 'roundedRect' ? 'Rounded Rectangle' : command.shortLabel;
+  const title = current !== 'roundedRect' && command.shortcut ? `${currentLabel} (${command.shortcut})` : currentLabel;
+  const activateShapeTool = (tool: ToolType) => {
+    if (!enabled) return;
+    if (tool === 'roundedRect') {
+      useUIStore.getState().setActiveTool('roundedRect');
+    } else {
+      onCommand(TOOL_DEFINITIONS[tool].commandId);
+    }
+  };
   return (
     <div className={styles.splitButton}>
       <button
         type="button"
         className={`${styles.commandButton} ${selected ? styles.toolButtonActive : ''} ${!enabled ? styles.commandButtonDisabled : ''}`}
-        onClick={() => { if (enabled) onCommand(definition.commandId); }}
+        onClick={() => activateShapeTool(current)}
         title={title}
         aria-label={title}
         aria-pressed={selected}
@@ -781,6 +791,7 @@ function ShapeSplitButton({ activeTool, onCommand, enabled }: { activeTool: Tool
             const shape = TOOL_DEFINITIONS[tool];
             const shapeCommand = APP_COMMANDS[shape.commandId];
             const ShapeIcon = shape.icon;
+            const itemLabel = tool === 'roundedRect' ? 'Rounded Rectangle' : shapeCommand.shortLabel;
             return (
               <button
                 key={tool}
@@ -790,13 +801,13 @@ function ShapeSplitButton({ activeTool, onCommand, enabled }: { activeTool: Tool
                 aria-checked={activeTool === tool}
                 onClick={() => {
                   detailsRef.current?.removeAttribute('open');
-                  if (enabled) onCommand(shape.commandId);
+                  activateShapeTool(tool);
                 }}
               >
                 <ShapeIcon size={15} aria-hidden="true" />
-                <span>{shapeCommand.shortLabel}</span>
+                <span>{itemLabel}</span>
                 {activeTool === tool && <Check size={14} className={styles.menuItemCheck} aria-label="On" />}
-                {shapeCommand.shortcut && <kbd>{shapeCommand.shortcut}</kbd>}
+                {tool !== 'roundedRect' && shapeCommand.shortcut && <kbd>{shapeCommand.shortcut}</kbd>}
               </button>
             );
           })}

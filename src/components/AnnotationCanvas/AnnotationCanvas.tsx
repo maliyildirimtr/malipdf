@@ -2459,16 +2459,23 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       // Some tablet drivers report the pen lift with another pointer id
       // (e.g. as the mouse). Still end the stroke or the eraser sweep
       // instead of losing it.
-      if ((mode.current !== 'drawing' && mode.current !== 'shapeHold' && mode.current !== 'erasing') || e.pointerType === 'touch') return;
+      if ((mode.current !== 'drawing' && mode.current !== 'shapeHold' && mode.current !== 'erasing' && mode.current !== 'shapeDrawing') || e.pointerType === 'touch') return;
       finishGestureKeepingWork();
       return;
     }
     const m = mode.current;
     predictedPoints.current = [];
-    if (interactionRef.current?.hasPointerCapture(e.pointerId)) {
-      interactionRef.current.releasePointerCapture(e.pointerId);
-    }
+    // Clear activePointerIdRef BEFORE releasing pointer capture so synchronous
+    // lostpointercapture events in Chromium/Electron can never cancel the gesture
+    // before commitShape / commitStroke runs!
     activePointerIdRef.current = null;
+    if (interactionRef.current?.hasPointerCapture(e.pointerId)) {
+      try {
+        interactionRef.current.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture was already released implicitly
+      }
+    }
     e.preventDefault();
     
     if (m !== 'freeformDrawing') {
@@ -2491,6 +2498,10 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
         queueMicrotask(() => useUIStore.getState().restoreToolAfterEraser());
       }
     } else if (m === 'shapeDrawing') {
+      if (shapeStart.current && !e.shiftKey) {
+        const upPt = getPagePoint(e);
+        currentEnd.current = { screenX: upPt.screenX, screenY: upPt.screenY };
+      }
       commitShape();
     } else if (m === 'selectDrag') {
       commitRubberBand(e);
@@ -2518,7 +2529,14 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       if (startPtScreen && activePoints.current.length >= 3) {
         const { screenX, screenY } = getPagePoint(e);
         const distToStart = Math.hypot(screenX - startPtScreen.x, screenY - startPtScreen.y);
-        if (distToStart < 12) {
+        let dragLen = 0;
+        for (let i = 1; i < activePoints.current.length; i++) {
+          dragLen += Math.hypot(
+            activePoints.current[i].x - activePoints.current[i - 1].x,
+            activePoints.current[i].y - activePoints.current[i - 1].y,
+          );
+        }
+        if (distToStart < 12 || (activePoints.current.length >= 8 && dragLen >= 40)) {
           commitFreeform();
           return;
         }
@@ -2572,9 +2590,33 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     return true;
   }
 
-  /** Ends an ink stroke or an eraser sweep, keeping its result. */
+  /** Ends an in-progress shape drag, keeping it if capture is lost near an edge. */
+  function finishShapeIfDrawing(): boolean {
+    if (mode.current !== 'shapeDrawing' || !shapeStart.current) return false;
+    const pointerId = activePointerIdRef.current;
+    activePointerIdRef.current = null;
+    if (pointerId !== null && interactionRef.current?.hasPointerCapture(pointerId)) {
+      try {
+        interactionRef.current.releasePointerCapture(pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    restoreGestureTouchAction();
+    clearDrawingCanvas();
+    commitShape();
+    mode.current = 'idle';
+    shapeStart.current = null;
+    gestureToolRef.current = null;
+    setIsDrawing(textEditingRef.current);
+    if (!textEditingRef.current) onInteractionPinChange?.(false);
+    redrawAnnotationLayer();
+    return true;
+  }
+
+  /** Ends an ink stroke, shape drag, or an eraser sweep, keeping its result. */
   function finishGestureKeepingWork(): boolean {
-    return finishInkIfDrawing() || finishEraserIfErasing();
+    return finishInkIfDrawing() || finishEraserIfErasing() || finishShapeIfDrawing();
   }
 
   /**
@@ -2735,21 +2777,47 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
 
   function commitShape() {
     if (!shapeStart.current) return;
-    const { screenX: ex, screenY: ey } = currentEnd.current;
-    // Require minimum drag distance to avoid accidental tiny shapes
-    const dx = ex - shapeStart.current.screenX;
-    const dy = ey - shapeStart.current.screenY;
-    if (Math.hypot(dx, dy) < 4) return;
+    const shapeKind = toolToShapeKind(gestureToolRef.current ?? interactionTool);
+    if (!shapeKind) return;
 
-    const endPdf = screenToPdfPoint(ex, ey);
-    const shapeKind = toolToShapeKind(gestureToolRef.current ?? interactionTool)!;
+    const { screenX: sx, screenY: sy } = shapeStart.current;
+    const { screenX: ex, screenY: ey } = currentEnd.current;
+    const dx = ex - sx;
+    const dy = ey - sy;
+
+    let startPoint: PdfPoint;
+    let endPoint: PdfPoint;
+    const isClickPlace = Math.hypot(dx, dy) < 4;
+
+    if (isClickPlace) {
+      // Clicking once with a shape tool places a clean default-sized shape
+      // centered on the click point (like Preview / Keynote) so both clicking
+      // AND dragging create shapes seamlessly!
+      const cx = shapeStart.current.pdfX;
+      const cy = shapeStart.current.pdfY;
+      if (shapeKind === 'line' || shapeKind === 'arrow') {
+        const halfLen = 60;
+        startPoint = { x: cx - halfLen, y: cy };
+        endPoint = { x: cx + halfLen, y: cy };
+      } else {
+        const halfW = 60;
+        const halfH = shapeKind === 'diamond' || shapeKind === 'triangle' ? 50 : 40;
+        startPoint = { x: cx - halfW, y: cy - halfH };
+        endPoint = { x: cx + halfW, y: cy + halfH };
+      }
+    } else {
+      const endPdf = screenToPdfPoint(ex, ey);
+      startPoint = { x: shapeStart.current.pdfX, y: shapeStart.current.pdfY };
+      endPoint = { x: endPdf.x, y: endPdf.y };
+    }
+
     const id = nanoid();
     const now = Date.now();
     const ann = {
       id, pageIndex, type: 'shape' as const,
       shapeKind,
-      startPoint: { x: shapeStart.current.pdfX, y: shapeStart.current.pdfY },
-      endPoint: { x: endPdf.x, y: endPdf.y },
+      startPoint,
+      endPoint,
       color: toolOptions.shape.color,
       opacity: toolOptions.shape.opacity,
       strokeWidth: toolOptions.shape.strokeWidth,

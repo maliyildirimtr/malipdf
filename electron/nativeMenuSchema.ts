@@ -115,6 +115,7 @@ export function createNativeMenuSchema(isMac: boolean, isDev: boolean): readonly
         tool('tool.text', 'Text', 'T'), tool('tool.note', 'Sticky Note', 'N'), tool('tool.stamp', 'Stamp', undefined, false), separator(),
         tool('tool.line', 'Line', 'L'), tool('tool.arrow', 'Arrow', 'A'),
         tool('tool.rectangle', 'Rectangle', 'R'), tool('tool.ellipse', 'Ellipse', 'C'),
+        tool('tool.triangle', 'Triangle'), tool('tool.diamond', 'Diamond'),
         tool('tool.polygon', 'Polygon', undefined, false), tool('tool.dimension', 'Dimension', undefined, false), separator(),
         tool('tool.eraser', 'Eraser', 'E'), tool('tool.lasso', 'Lasso Select', 'S'), separator(),
         tool('tool.snapshot', 'Snapshot'), tool('tool.crop', 'Crop Pages'), tool('tool.editText', 'Edit PDF Text'),
