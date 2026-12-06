@@ -2142,11 +2142,68 @@ export function TabletFavoritesRail() {
   );
 }
 
+const BOTTOM_PILL_IDLE_MS = 2000;
+
 /** Minimal floating page & zoom pill at the bottom of the iPadOS canvas. */
 export function TabletBottomPagePill({ onCommand }: { onCommand: (commandId: AppCommandId) => void }) {
   const { documents, activeDocId, setActivePage } = useDocumentStore();
   const activeDoc = activeDocId ? documents.get(activeDocId) ?? null : null;
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isDrawing = useUIStore((s) => s.isDrawing);
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
+  const revealTemporarily = useCallback((durationMs = BOTTOM_PILL_IDLE_MS) => {
+    if (useUIStore.getState().isDrawing) return;
+    setVisible(true);
+    clearHideTimer();
+    hideTimerRef.current = setTimeout(() => {
+      hideTimerRef.current = null;
+      setVisible(false);
+    }, durationMs);
+  }, [clearHideTimer]);
+
+  // Hide immediately when writing starts so the pill never obstructs Apple Pencil strokes.
+  useEffect(() => {
+    if (isDrawing) {
+      clearHideTimer();
+      setVisible(false);
+    }
+  }, [isDrawing, clearHideTimer]);
+
+  // Show briefly when switching documents, changing pages, adding pages, or zooming.
+  useEffect(() => {
+    if (!activeDoc) return;
+    revealTemporarily();
+  }, [activeDoc?.id, activeDoc?.activePageIndex, activeDoc?.pageCount, activeDoc?.zoom, revealTemporarily]);
+
+  // Show while scrolling or pinch-zooming the document; fade out once the page rests.
+  useEffect(() => {
+    if (!activeDoc) return;
+    const onScroll = (e: Event) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.hasAttribute('data-document-scroll')) {
+        revealTemporarily();
+      }
+    };
+    const onGesture = () => revealTemporarily();
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('gesturestart', onGesture, true);
+    window.addEventListener('gesturechange', onGesture, true);
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('gesturestart', onGesture, true);
+      window.removeEventListener('gesturechange', onGesture, true);
+      clearHideTimer();
+    };
+  }, [activeDoc?.id, revealTemporarily, clearHideTimer]);
 
   // Hide the floating bottom pill while typing in a text box/input so it never
   // collides with iPadOS's on-screen keyboard shortcut bar.
@@ -2183,6 +2240,7 @@ export function TabletBottomPagePill({ onCommand }: { onCommand: (commandId: App
   const zoomPct = Math.round(activeDoc.zoom * 100);
 
   const goToPage = (targetIndex: number) => {
+    revealTemporarily();
     const clamped = Math.max(0, Math.min(pageCount - 1, targetIndex));
     setActivePage(activeDoc.id, clamped);
     document
@@ -2191,7 +2249,14 @@ export function TabletBottomPagePill({ onCommand }: { onCommand: (commandId: App
   };
 
   return (
-    <div className={styles.bottomPill} role="region" aria-label="Page and zoom controls">
+    <div
+      className={`${styles.bottomPill} ${visible ? '' : styles.bottomPillHidden}`}
+      role="region"
+      aria-label="Page and zoom controls"
+      aria-hidden={!visible}
+      onPointerDown={() => revealTemporarily(3000)}
+      onPointerEnter={() => revealTemporarily(3000)}
+    >
       <button
         type="button"
         className={styles.pillBtn}

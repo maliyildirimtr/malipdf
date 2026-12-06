@@ -985,7 +985,9 @@
   position: fixed;
   left: 50%;
   bottom: max(14px, var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(0);
+  opacity: 1;
+  transition: opacity 220ms ease, transform 220ms ease;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1001,6 +1003,12 @@
   z-index: 45;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.bottomPillHidden {
+  opacity: 0;
+  transform: translateX(-50%) translateY(12px);
+  pointer-events: none;
 }
 
 .pillBtn {
