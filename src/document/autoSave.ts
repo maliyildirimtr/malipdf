@@ -9,6 +9,7 @@
 import { useDocumentStore } from '../store/documentStore';
 import { useAnnotationStore } from '../store/annotationStore';
 import { useAssetStore, type ImageAsset } from '../store/assetStore';
+import { useUIStore } from '../store/uiStore';
 import type { Annotation, Bookmark, DocumentState } from '../types/annotations';
 
 export const AUTOSAVE_INTERVAL_MS = 30_000;
@@ -147,6 +148,8 @@ export async function removeRecoverySnapshot(docId: string): Promise<void> {
 /** Snapshot every dirty document now; clean up saved/closed ones. */
 export function runAutoSave(): Promise<void> {
   if (running) return running;
+  // Never freeze the main thread with JSON/base64 recovery snapshots mid-stroke.
+  if (useUIStore.getState().isDrawing) return Promise.resolve();
   running = (async () => {
     const documents = useDocumentStore.getState().documents;
     for (const docId of [...tracked.keys()]) {

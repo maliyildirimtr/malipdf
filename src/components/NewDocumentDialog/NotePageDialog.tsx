@@ -5,6 +5,8 @@ import { makePageBackground, type BackgroundSpacing } from '../../document/newDo
 import { BACKGROUND_TYPES, BackgroundThumbnail } from './NewDocumentDialog';
 import { NOTE_TEMPLATES } from '../../document/noteTemplates';
 import { TemplateThumbnail } from './TemplateThumbnail';
+import { CustomTemplateGallery } from './CustomTemplateGallery';
+import { useCustomTemplateStore } from '../../store/customTemplateStore';
 import styles from './NewDocumentDialog.module.css';
 
 const LINE_COLOR = '#999999';
@@ -31,12 +33,25 @@ export function NotePageDialog() {
 
   const update = (patch: Partial<NotePageStyle>) => setStyle((s) => ({ ...s, ...patch }));
 
+  const templates = useCustomTemplateStore((s) => s.templates);
+  const validCustomTemplateId = style.customTemplateId && templates.some((t) => t.id === style.customTemplateId)
+    ? style.customTemplateId
+    : null;
+
   const insert = async () => {
     if (busy) return;
     setBusy(true);
-    setSaved(style);
+    setSaved({ ...style, customTemplateId: validCustomTemplateId });
+    let ok = false;
+    if (validCustomTemplateId) {
+      const { insertCustomTemplatePage } = await import('../../commands/pageCommands');
+      ok = await insertCustomTemplatePage(validCustomTemplateId);
+      setBusy(false);
+      setOpen(false);
+      return;
+    }
     const { insertNotePage } = await import('../../commands/pageCommands');
-    const ok = await insertNotePage({
+    ok = await insertNotePage({
       background: style.template
         ? { type: 'template', template: style.template, spacingMm: style.spacingMm as BackgroundSpacing, color: LINE_COLOR }
         : makePageBackground(style.type, style.spacingMm as BackgroundSpacing, LINE_COLOR),
@@ -80,18 +95,32 @@ export function NotePageDialog() {
                   type={bg.type}
                   spacing={style.spacingMm}
                   color={LINE_COLOR}
-                  selected={!style.template && style.type === bg.type}
-                  onClick={() => update({ type: bg.type, template: null })}
+                  selected={!validCustomTemplateId && !style.template && style.type === bg.type}
+                  onClick={() => update({ type: bg.type, template: null, customTemplateId: null })}
                 />
               ))}
             </div>
             <div className={styles.sectionHeader}>TEMPLATES</div>
             <div className={styles.thumbnailRow}>
               {NOTE_TEMPLATES.map((t) => (
-                <TemplateThumbnail key={t.id} id={t.id} color={LINE_COLOR} selected={style.template === t.id} onClick={() => update({ template: t.id })} />
+                <TemplateThumbnail
+                  key={t.id}
+                  id={t.id}
+                  color={LINE_COLOR}
+                  selected={!validCustomTemplateId && style.template === t.id}
+                  onClick={() => update({ template: t.id, customTemplateId: null })}
+                />
               ))}
             </div>
-            {(style.type !== 'blank' || style.template) && (
+
+            <div className={styles.divider} />
+            <CustomTemplateGallery
+              selectedId={validCustomTemplateId}
+              allowSaveCurrentPage
+              onSelect={(tpl) => update({ customTemplateId: tpl.id, template: null })}
+            />
+
+            {!validCustomTemplateId && (style.type !== 'blank' || style.template) && (
               <div className={styles.contextualRow}>
                 <div className={styles.chipGroup}>
                   {([5, 8, 10] as const).map((s) => (
@@ -108,26 +137,30 @@ export function NotePageDialog() {
               </div>
             )}
           </div>
-          <div className={styles.divider} />
-          <div className={styles.section}>
-            <div className={styles.sectionHeader}>SIZE</div>
-            <div className={styles.chipGroup}>
-              <button
-                type="button"
-                className={`${styles.chip} ${style.size === 'like' ? styles.chipSelected : ''}`}
-                onClick={() => update({ size: 'like' })}
-              >
-                Same as this page
-              </button>
-              <button
-                type="button"
-                className={`${styles.chip} ${style.size === 'a4' ? styles.chipSelected : ''}`}
-                onClick={() => update({ size: 'a4' })}
-              >
-                A4 portrait
-              </button>
-            </div>
-          </div>
+          {!validCustomTemplateId && (
+            <>
+              <div className={styles.divider} />
+              <div className={styles.section}>
+                <div className={styles.sectionHeader}>SIZE</div>
+                <div className={styles.chipGroup}>
+                  <button
+                    type="button"
+                    className={`${styles.chip} ${style.size === 'like' ? styles.chipSelected : ''}`}
+                    onClick={() => update({ size: 'like' })}
+                  >
+                    Same as this page
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.chip} ${style.size === 'a4' ? styles.chipSelected : ''}`}
+                    onClick={() => update({ size: 'a4' })}
+                  >
+                    A4 portrait
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
         <div className={styles.footer}>
           <button className={styles.cancelButton} onClick={() => setOpen(false)} disabled={busy}>Cancel</button>

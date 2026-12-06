@@ -239,6 +239,7 @@ final class MaliPDFPencilHandler: NSObject, UIPencilInteractionDelegate {
         wv.scrollView.bounces = false
         wv.scrollView.alwaysBounceVertical = false
         wv.scrollView.alwaysBounceHorizontal = false
+        wv.scrollView.delaysContentTouches = false
         wv.scrollView.contentInsetAdjustmentBehavior = .never
         if wv.scrollView.contentOffset != .zero {
             wv.scrollView.contentOffset = .zero

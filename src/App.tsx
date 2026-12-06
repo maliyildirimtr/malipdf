@@ -204,10 +204,14 @@ export default function App() {
     return () => { stopOpenFiles?.(); };
   }, [showTabletLibrary]);
 
+  const lastDocEditAtRef = useRef(0);
+
   // Auto-save Library & Cloud documents when switching apps, locking screen, or
-  // 2.2 seconds after finishing a stroke so edits sync to iCloud automatically!
+  // after 20 seconds of writing inactivity so full PDF re-exports never freeze
+  // the iPad main thread between strokes!
   useEffect(() => {
-    const flush = () => { void autoSaveDirtyTabletDocuments(); };
+    const IDLE_SAVE_DELAY_MS = 20_000;
+    const flush = () => { void autoSaveDirtyTabletDocuments({ force: true }); };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();
     };
@@ -225,19 +229,21 @@ export default function App() {
       if (idleSaveTimer) clearTimeout(idleSaveTimer);
       idleSaveTimer = setTimeout(() => {
         idleSaveTimer = null;
-        if (useUIStore.getState().isDrawing) {
+        if (useUIStore.getState().isDrawing || Date.now() - lastDocEditAtRef.current < IDLE_SAVE_DELAY_MS - 500) {
           scheduleIdleSave();
           return;
         }
         void autoSaveDirtyTabletDocuments();
-      }, 2200);
+      }, IDLE_SAVE_DELAY_MS);
     };
     const unsubDocs = useDocumentStore.subscribe((state, prev) => {
       for (const doc of state.documents.values()) {
-        if (!doc.filePath || doc.ephemeralImport || doc.currentStateId === doc.savedStateId) continue;
         const before = prev.documents.get(doc.id);
         if (!before || before.currentStateId !== doc.currentStateId) {
-          scheduleIdleSave();
+          lastDocEditAtRef.current = Date.now();
+          if (doc.filePath && !doc.ephemeralImport && doc.currentStateId !== doc.savedStateId) {
+            scheduleIdleSave();
+          }
           break;
         }
       }
@@ -320,11 +326,13 @@ export default function App() {
           if (state?.isActive === true) scheduleAutoSync(600);
         })
       : () => {};
+    const isActivelyWriting = () =>
+      useUIStore.getState().isDrawing || Date.now() - lastDocEditAtRef.current < 18_000;
     const stopDesktopWatch = window.electronAPI?.onSyncFolderChanged?.(() => {
-      if (!useUIStore.getState().isDrawing) scheduleAutoSync(200);
+      if (!isActivelyWriting()) scheduleAutoSync(200);
     }) ?? (() => {});
     const onIosICloudChanged = () => {
-      if (!useUIStore.getState().isDrawing) scheduleAutoSync(250);
+      if (!isActivelyWriting()) scheduleAutoSync(250);
     };
     const onIosBridgeReady = () => {
       scheduleAutoSync(150);
@@ -333,7 +341,7 @@ export default function App() {
     window.addEventListener('malipdf:icloud-bridge-ready', onIosBridgeReady);
     const liveInterval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (useUIStore.getState().isDrawing) return;
+      if (isActivelyWriting()) return;
       scheduleAutoSync(0);
     }, 12_000);
     return () => {

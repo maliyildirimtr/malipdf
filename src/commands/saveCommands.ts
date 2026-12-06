@@ -1,5 +1,6 @@
 import { useDocumentStore } from '../store/documentStore';
 import { useAnnotationStore } from '../store/annotationStore';
+import { useUIStore } from '../store/uiStore';
 import { buildAnnotationsMap, exportAnnotatedPdf, loadDefaultExportFonts } from '../pdf/annotationExporter';
 
 import { useAssetStore } from '../store/assetStore';
@@ -157,6 +158,7 @@ async function performSave(docId: string, saveAs: boolean, options?: { silent?: 
     }
 
     // Desktop or silent save for virtual Library / Cloud documents
+    const skipThumbnail = Boolean(options?.silent);
     if ((isBrowserTabletSave || (isDesktopVirtualLibraryDoc && !saveAs))) {
       const saved = await useLibraryStore.getState().upsertDocument({
         title: doc.title,
@@ -164,6 +166,7 @@ async function performSave(docId: string, saveAs: boolean, options?: { silent?: 
         bytes: exportResult.data,
         pageCount: doc.pageCount,
         writeBytes: true,
+        skipThumbnail,
       });
       filePath = saved.filePath;
     } else {
@@ -184,6 +187,7 @@ async function performSave(docId: string, saveAs: boolean, options?: { silent?: 
           bytes: exportResult.data,
           pageCount: doc.pageCount,
           writeBytes: true,
+          skipThumbnail,
         });
       } else {
         const ok = await window.electronAPI.writeFile(filePath, exportResult.data.buffer as ArrayBuffer);
@@ -194,6 +198,7 @@ async function performSave(docId: string, saveAs: boolean, options?: { silent?: 
           filePath.split(/[\\/]/).pop() || doc.title,
           exportResult.data,
           doc.pageCount,
+          { skipThumbnail },
         );
       }
     }
@@ -250,10 +255,12 @@ export async function saveAllDocuments() {
  * (never prompts for Save As). Used on iPadOS when returning to the Library or
  * when the app moves to the background so annotations are never lost.
  */
-export async function autoSaveDirtyTabletDocuments(): Promise<void> {
+export async function autoSaveDirtyTabletDocuments(options?: { force?: boolean }): Promise<void> {
+  if (!options?.force && useUIStore.getState().isDrawing) return;
   const { documents } = useDocumentStore.getState();
   const tablet = isTabletMode() || isIpadApp();
   for (const doc of documents.values()) {
+    if (!options?.force && useUIStore.getState().isDrawing) break;
     if (doc.currentStateId === doc.savedStateId || !doc.filePath || doc.ephemeralImport || doc.saveStatus === 'saving') {
       continue;
     }

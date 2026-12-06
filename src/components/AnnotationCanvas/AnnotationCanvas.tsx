@@ -1243,7 +1243,8 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
   function isForeignPointer(e: React.PointerEvent<HTMLDivElement>): boolean {
     if (e.pointerType === 'pen') lastPenInputAt.current = e.timeStamp;
     if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return true;
-    return e.pointerType === 'touch' && e.timeStamp - lastPenInputAt.current < PALM_REJECTION_MS;
+    const dt = e.timeStamp - lastPenInputAt.current;
+    return e.pointerType === 'touch' && dt >= 0 && dt < PALM_REJECTION_MS;
   }
 
   /**
@@ -1885,8 +1886,23 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       useUIStore.getState().setOpenNote(null);
       if (selectedTool === 'note' || selectedTool === 'select') return;
     }
-    // A stroke whose pointerup never arrived: keep it before starting anew.
-    if ((mode.current === 'drawing' || mode.current === 'shapeHold' || mode.current === 'erasing') && e.pointerType !== 'touch') finishGestureKeepingWork();
+    // Self-heal stale pointer state so dropped WebKit pointerup events or
+    // one-shot click tools can NEVER lock out subsequent Apple Pencil strokes:
+    // 1. If we're already idle, clear any leftover activePointerIdRef immediately.
+    if (mode.current === 'idle' && activePointerIdRef.current !== null) {
+      activePointerIdRef.current = null;
+      restoreGestureTouchAction();
+      setIsDrawing(textEditingRef.current);
+    }
+    // 2. Only one physical stylus can touch the screen at a time: a fresh pen
+    //    pointerdown while a previous gesture is still open guarantees WebKit
+    //    missed the prior pointerup. Keep/end the old gesture before starting anew.
+    if (e.pointerType === 'pen' && (mode.current !== 'idle' || activePointerIdRef.current !== null)) {
+      if (!finishGestureKeepingWork()) cancelActiveInteraction();
+      activePointerIdRef.current = null;
+    } else if ((mode.current === 'drawing' || mode.current === 'shapeHold' || mode.current === 'erasing') && e.pointerType !== 'touch') {
+      finishGestureKeepingWork();
+    }
     // Pen hardware: the eraser end erases, the barrel button lassoes.
     const penButton = penButtonTool(e);
     if (e.button !== 0 && !penButton) return; // left button (or pen tip) only
@@ -1913,6 +1929,21 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     // Pass through to DocumentArea for panning
     if (interactionTool === 'hand') return;
 
+    const releaseOneShotPointer = () => {
+      const pid = activePointerIdRef.current;
+      activePointerIdRef.current = null;
+      if (pid !== null && interactionRef.current?.hasPointerCapture(pid)) {
+        try {
+          interactionRef.current.releasePointerCapture(pid);
+        } catch {
+          // ignore
+        }
+      }
+      restoreGestureTouchAction();
+      gestureToolRef.current = null;
+      setIsDrawing(textEditingRef.current);
+    };
+
     e.preventDefault();
     lockGestureTouchAction();
     try {
@@ -1923,7 +1954,12 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     activePointerIdRef.current = e.pointerId;
     gestureToolRef.current = interactionTool;
     setIsDrawing(true);
-    onInteractionPinChange?.(true);
+    // Only pin the page for long-lived/cross-page gestures (not every quick pen/eraser
+    // stroke, which is already in visiblePages and would otherwise trigger two full
+    // DocumentArea re-renders + page-cache reconciliations on every letter).
+    if (interactionTool !== 'pen' && interactionTool !== 'highlighter' && interactionTool !== 'eraser') {
+      onInteractionPinChange?.(true);
+    }
 
     const { screenX, screenY } = getPagePoint(e);
     const pdfPt = screenToPdfPoint(screenX, screenY);
@@ -2018,6 +2054,8 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
 
     // ── Edit PDF Text ──
     if (interactionTool === 'editText') {
+      releaseOneShotPointer();
+      onInteractionPinChange?.(false);
       const existing = getPageAnnotations(docId, pageIndex).find((a): a is TextEditAnnotation =>
         a.type === 'textEdit' && !a.locked && hitTestAnnotations(pdfPt, [a], transform) !== null);
       if (existing) {
@@ -2048,6 +2086,8 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
 
     // ── Sticky note ──
     if (interactionTool === 'note') {
+      releaseOneShotPointer();
+      onInteractionPinChange?.(false);
       const existing = hitTestAnnotations(pdfPt, getPageAnnotations(docId, pageIndex), transform);
       if (existing?.type === 'note') {
         if (!existing.locked) useUIStore.getState().setOpenNote({ docId, pageIndex, annotationId: existing.id });
@@ -2090,6 +2130,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
 
     // ── Text ──
     if (interactionTool === 'text') {
+      releaseOneShotPointer();
       const existing = hitTestAnnotations(pdfPt, getPageAnnotations(docId, pageIndex), transform);
       if (existing?.type === 'text') {
         openTextEditor(existing);
@@ -2172,6 +2213,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       const isModifier = e.metaKey || e.shiftKey;
 
       if (hit && hit.type === 'text' && e.detail >= 2 && !isModifier) {
+        releaseOneShotPointer();
         openTextEditor(hit);
         return;
       }
@@ -2188,7 +2230,8 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
             newIds.push(hit.id);
           }
           useSelectionStore.getState().setSelection(identity, pageIndex, newIds);
-          
+          releaseOneShotPointer();
+          onInteractionPinChange?.(false);
           // Modifier clicks do NOT start a move gesture to keep semantics deterministic
           return;
         } else {
@@ -2663,7 +2706,16 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     return true;
   }
 
-  function onPointerCancel() {
+  function onPointerCancel(e: React.PointerEvent<HTMLDivElement>) {
+    // On iPadOS, a resting palm emits its own touch pointercancel while the
+    // Apple Pencil is actively writing. Never abort the active pen gesture for
+    // a different pointer!
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) {
+      return;
+    }
+    if (activePointerIdRef.current === null && mode.current === 'idle') {
+      return;
+    }
     if (!finishGestureKeepingWork()) cancelActiveInteraction();
   }
 
@@ -3286,8 +3338,26 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       if (!cancelActiveInteraction()) return;
       event.preventDefault();
     };
+    const handleWindowInterrupt = () => {
+      if (mode.current !== 'idle' && !textEditingRef.current) {
+        if (!finishGestureKeepingWork()) cancelActiveInteraction();
+      } else if (activePointerIdRef.current !== null) {
+        activePointerIdRef.current = null;
+        restoreGestureTouchAction();
+        setIsDrawing(textEditingRef.current);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') handleWindowInterrupt();
+    };
     document.addEventListener(CANCEL_ACTIVE_INTERACTION_EVENT, handleCancelRequest);
-    return () => document.removeEventListener(CANCEL_ACTIVE_INTERACTION_EVENT, handleCancelRequest);
+    window.addEventListener('blur', handleWindowInterrupt);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener(CANCEL_ACTIVE_INTERACTION_EVENT, handleCancelRequest);
+      window.removeEventListener('blur', handleWindowInterrupt);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   });
 
   // Page unmounted mid-gesture (tab switch, virtualization): do not leave the

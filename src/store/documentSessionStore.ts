@@ -249,6 +249,7 @@ export function createDocumentSessionStore(): StoreApi<DocumentSessionStoreState
         const key = documentIdentityKey(identity);
         const source = state.sessions.get(key);
         if (!source || !source.active) return state;
+        if (source.pinnedPages.has(pageIndex) === pinned) return state;
         const session = cloneSession(source);
         if (pinned) session.pinnedPages.add(pageIndex);
         else session.pinnedPages.delete(pageIndex);

@@ -167,6 +167,61 @@ export async function insertNotePage(style: { background: PageBackground; size: 
   return applyPagePlan(doc, planInsertBlank(doc.pageCount, after, style), { activePageAfter: after + 1, selectAfter: [after + 1] });
 }
 
+/**
+ * Insert a saved custom PDF page template right after the current page as an
+ * exact vector PDF page, then smoothly scroll to the newly inserted page.
+ */
+export async function insertCustomTemplatePage(templateId?: string): Promise<boolean> {
+  const { useCustomTemplateStore } = await import('../store/customTemplateStore');
+  const store = useCustomTemplateStore.getState();
+  const tpl = templateId
+    ? store.templates.find((t) => t.id === templateId) ?? null
+    : store.getDefaultTemplate();
+  if (!tpl) {
+    notifyUser('error', 'No custom PDF template selected.');
+    return false;
+  }
+  const bytes = await store.readTemplateBytes(tpl.id);
+  if (!bytes) {
+    notifyUser('error', `Could not load template "${tpl.name}". Please import it again.`);
+    return false;
+  }
+  const ok = await insertPdfPages(bytes, tpl.name);
+  if (ok) {
+    const { activeDocId: docId, documents } = useDocumentStore.getState();
+    const page = docId ? documents.get(docId)?.activePageIndex : undefined;
+    if (docId && page !== undefined) {
+      const { goToPage } = await import('./bookmarkCommands');
+      requestAnimationFrame(() => requestAnimationFrame(() => goToPage(docId, page)));
+    }
+  }
+  return ok;
+}
+
+/**
+ * Saves the currently active PDF page (clean base page geometry/vector artwork)
+ * into the user's reusable Custom PDF Page Templates gallery.
+ */
+export async function saveCurrentPageAsTemplate(customName?: string): Promise<boolean> {
+  const doc = activeDocument();
+  if (!doc) return false;
+  try {
+    const pageIndex = Math.max(0, Math.min(doc.pageCount - 1, doc.activePageIndex));
+    const singleBytes = await buildPdfFromPlan(doc.sourceData, planExtract([pageIndex]));
+    const { useCustomTemplateStore } = await import('../store/customTemplateStore');
+    const baseName = customName?.trim() || `${doc.title.replace(/\.pdf$/i, '')} (p.${pageIndex + 1})`;
+    const created = await useCustomTemplateStore.getState().addTemplateFromPdfBytes(singleBytes, baseName, {
+      pageIndex: 0,
+      makeDefault: true,
+    });
+    notifyUser('success', `Saved "${created.name}" to My Templates.`);
+    return true;
+  } catch (error) {
+    notifyUser('error', `Could not save template: ${errorMessage(error)}`);
+    return false;
+  }
+}
+
 export async function duplicatePages(): Promise<boolean> {
   const doc = activeDocument();
   if (!doc) return false;

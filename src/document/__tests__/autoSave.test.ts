@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDocumentStore } from '../../store/documentStore';
 import { useAnnotationStore } from '../../store/annotationStore';
 import { useAssetStore } from '../../store/assetStore';
+import { useUIStore } from '../../store/uiStore';
 import type { Annotation, DocumentState } from '../../types/annotations';
 
 vi.mock('../openDocumentBytes', () => ({
@@ -148,5 +149,19 @@ describe('auto save', () => {
     (globalThis as unknown as { window: unknown }).window = {};
     await expect(removeRecoverySnapshot('x')).resolves.toBeUndefined();
     await expect(runAutoSave()).resolves.toBeUndefined();
+  });
+
+  it('defers crash-recovery snapshots while the user is actively drawing', async () => {
+    openDirty('D');
+    useAnnotationStore.getState().addAnnotation('D', line('a', 0));
+    useUIStore.getState().setIsDrawing(true);
+    try {
+      await runAutoSave();
+      expect(writes).toHaveLength(0);
+    } finally {
+      useUIStore.getState().setIsDrawing(false);
+    }
+    await runAutoSave();
+    expect(writes).toHaveLength(1);
   });
 });

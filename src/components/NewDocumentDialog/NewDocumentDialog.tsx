@@ -14,6 +14,8 @@ import { NOTE_TEMPLATES, type NoteTemplateId } from '../../document/noteTemplate
 import { COVER_CATEGORIES, NOTEBOOK_COVERS, getNotebookCover } from '../../document/notebookCovers';
 import { TemplateThumbnail } from './TemplateThumbnail';
 import { CoverThumbnail } from './CoverThumbnail';
+import { CustomTemplateGallery } from './CustomTemplateGallery';
+import { generateNotebookFromCustomTemplate, useCustomTemplateStore } from '../../store/customTemplateStore';
 import styles from './NewDocumentDialog.module.css';
 
 export type PaperType = Exclude<PageBackground['type'], 'template'>;
@@ -178,6 +180,7 @@ export function NewDocumentDialog() {
 
   const [bgType, setBgType] = useState<PaperType>('blank');
   const [template, setTemplate] = useState<NoteTemplateId | null>(null);
+  const [customTemplateId, setCustomTemplateId] = useState<string | null>(null);
   const [bgSpacing, setBgSpacing] = useState<BackgroundSpacing>(5);
   const [bgColor, setBgColor] = useState<string>('#999999');
   const [bgOpacity, setBgOpacity] = useState<number>(1.0);
@@ -201,6 +204,7 @@ export function NewDocumentDialog() {
       setOrientation('Portrait');
       setBgType('blank');
       setTemplate(null);
+      setCustomTemplateId(null);
       setBgSpacing(5);
       setBgColor('#999999');
       setBgOpacity(1.0);
@@ -300,15 +304,36 @@ export function NewDocumentDialog() {
         ? ensurePdfExtension(sanitizeFileName(trimmedTitle))
         : getNextUntitledName(existingTitles);
 
-      const pdfBytes = await generateNewDocument({
-        widthPt,
-        heightPt,
-        background,
-        pageCount,
-        coverId,
-        customCoverDataUrl: customCoverUrl,
-        coverTitle: trimmedTitle || name.replace(/\.pdf$/i, ''),
-      });
+      const customTpl = customTemplateId
+        ? useCustomTemplateStore.getState().templates.find((t) => t.id === customTemplateId) ?? null
+        : null;
+
+      let pdfBytes: Uint8Array;
+      if (customTpl) {
+        let coverBytes: Uint8Array | null = null;
+        if (coverId || customCoverUrl) {
+          coverBytes = await generateNewDocument({
+            widthPt: customTpl.widthPt,
+            heightPt: customTpl.heightPt,
+            background: { type: 'blank' },
+            pageCount: 1,
+            coverId,
+            customCoverDataUrl: customCoverUrl,
+            coverTitle: trimmedTitle || name.replace(/\.pdf$/i, ''),
+          });
+        }
+        pdfBytes = await generateNotebookFromCustomTemplate(customTpl.id, pageCount, coverBytes);
+      } else {
+        pdfBytes = await generateNewDocument({
+          widthPt,
+          heightPt,
+          background,
+          pageCount,
+          coverId,
+          customCoverDataUrl: customCoverUrl,
+          coverTitle: trimmedTitle || name.replace(/\.pdf$/i, ''),
+        });
+      }
 
       const totalPages = pageCount + (selectedCover || customCoverUrl ? 1 : 0);
 
@@ -504,19 +529,34 @@ export function NewDocumentDialog() {
                   type={bg.type}
                   spacing={bgSpacing}
                   color={bgColor}
-                  selected={!template && bgType === bg.type}
-                  onClick={() => { setBgType(bg.type); setTemplate(null); }}
+                  selected={!customTemplateId && !template && bgType === bg.type}
+                  onClick={() => { setBgType(bg.type); setTemplate(null); setCustomTemplateId(null); }}
                 />
               ))}
             </div>
             <div className={styles.sectionHeader}>TEMPLATES</div>
             <div className={styles.thumbnailRow}>
               {NOTE_TEMPLATES.map((t) => (
-                <TemplateThumbnail key={t.id} id={t.id} color={bgColor} selected={template === t.id} onClick={() => setTemplate(t.id)} />
+                <TemplateThumbnail
+                  key={t.id}
+                  id={t.id}
+                  color={bgColor}
+                  selected={!customTemplateId && template === t.id}
+                  onClick={() => { setTemplate(t.id); setCustomTemplateId(null); }}
+                />
               ))}
             </div>
 
-            {(bgType !== 'blank' || template) && (
+            <div className={styles.divider} />
+            <CustomTemplateGallery
+              selectedId={customTemplateId}
+              onSelect={(tpl) => {
+                setCustomTemplateId(tpl.id);
+                setTemplate(null);
+              }}
+            />
+
+            {!customTemplateId && (bgType !== 'blank' || template) && (
               <div className={styles.contextualRow}>
                 <div className={styles.chipGroup}>
                   {([5, 8, 10] as BackgroundSpacing[]).map(s => (

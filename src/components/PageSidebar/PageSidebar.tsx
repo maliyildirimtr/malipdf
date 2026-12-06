@@ -10,6 +10,7 @@ import {
   Download,
   FileInput,
   FilePlus,
+  FilePlus2,
   Focus,
   Hand,
   Monitor,
@@ -35,10 +36,12 @@ import {
   duplicatePages,
   exportSelectedPages,
   insertBlankPage,
+  insertCustomTemplatePage,
   insertPagesFromPdf,
   movePages,
   rotatePages,
 } from '../../commands/pageCommands';
+import { useCustomTemplateStore } from '../../store/customTemplateStore';
 import type { RenderTask } from 'pdfjs-dist';
 import { useUIStore } from '../../store/uiStore';
 import { useDocumentStore } from '../../store/documentStore';
@@ -408,12 +411,20 @@ function PagesPanel({
   }, [identity, pageCount, setPages]);
 
   const selectionLabel = selectedPages.length > 1 ? `${selectedPages.length} pages` : 'page';
+  const defaultCustomTemplate = useCustomTemplateStore((s) => s.getDefaultTemplate());
 
   return (
     <>
       <div className={styles.pageToolbar} role="toolbar" aria-label="Page tools">
         <PageToolButton label="Insert blank page" icon={<FilePlus size={15} />} onClick={() => void insertBlankPage()} />
         <PageToolButton label="Insert note page (lined / grid)… ⌥⌘N" icon={<NotebookPen size={15} />} onClick={() => useUIStore.getState().setNotePageDialogOpen(true)} />
+        {defaultCustomTemplate && (
+          <PageToolButton
+            label={`+ ${defaultCustomTemplate.name}`}
+            icon={<FilePlus2 size={15} />}
+            onClick={() => void insertCustomTemplatePage(defaultCustomTemplate.id)}
+          />
+        )}
         <PageToolButton label="Insert pages from PDF…" icon={<FileInput size={15} />} onClick={() => void insertPagesFromPdf()} />
         <PageToolButton label={`Duplicate ${selectionLabel}`} icon={<Copy size={15} />} onClick={() => void duplicatePages()} />
         <PageToolButton label={`Export ${selectionLabel}…`} icon={<Download size={15} />} onClick={() => void exportSelectedPages()} />

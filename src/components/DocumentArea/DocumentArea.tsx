@@ -71,7 +71,8 @@ export function DocumentArea() {
     setZoom,
     setZoomMode,
   } = useDocumentStore();
-  const { activeTool, temporaryTool } = useUIStore();
+  const activeTool = useUIStore((state) => state.activeTool);
+  const temporaryTool = useUIStore((state) => state.temporaryTool);
   const interactionTool = temporaryTool ?? activeTool;
   const sessionState = useDocumentSessionStore((state) => state);
 

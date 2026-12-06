@@ -555,6 +555,17 @@ export const TR: Readonly<Record<string, string>> = {
   // ── New document, note pages, templates ─────────────────────────────────
   PAPER: 'KAĞIT',
   TEMPLATES: 'ŞABLONLAR',
+  'MY PDF TEMPLATES': 'ÖZEL PDF ŞABLONLARIM',
+  'Importing…': 'Ekleniyor…',
+  'Save Current Page': 'Mevcut Sayfayı Kaydet',
+  'Save active PDF page as a reusable template': 'Açık PDF sayfasını tekrar kullanılabilir şablon olarak kaydet',
+  'Import any PDF page once (e.g. lecture grid sheet) to insert it anytime in one tap.':
+    'Herhangi bir PDF sayfasını bir kez ekleyin (örn. ders çözüm kağıdı), tek dokunuşla her belgede kullanın.',
+  'Default quick-insert template': 'Varsayılan hızlı ekleme şablonu',
+  'Set as default quick-insert template': 'Varsayılan hızlı ekleme şablonu yap',
+  'Delete template': 'Şablonu sil',
+  'No custom PDF template selected.': 'Özel PDF şablonu seçilmedi.',
+  'Insert Note Page…': 'Not Sayfası Ekle…',
   SIZE: 'BOYUT',
   'Same as this page': 'Bu sayfayla aynı',
   'A4 portrait': 'A4 dikey',

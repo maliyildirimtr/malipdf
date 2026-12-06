@@ -32,6 +32,24 @@ describe('iPad: draw with Apple Pencil only', () => {
     expect(guard.touchStart([finger], 100 + PALM_AFTER_PENCIL_MS - 1)).toBe(true);
     expect(guard.touchStart([finger], 100 + PALM_AFTER_PENCIL_MS + 1)).toBe(false);
   });
+
+  it('self-heals stuck pencilDown when touchcancel omits stylus or two fingers pinch', () => {
+    const guard = new StylusScrollGuard();
+    guard.touchStart([pencil], 0);
+    // WebKit touchcancel sometimes omits touchType='stylus' in changedTouches when all touches end
+    guard.touchEnd([finger], 100, []);
+    expect(guard.touchStart([finger], 100 + PALM_AFTER_PENCIL_MS + 10)).toBe(false);
+
+    // Two-finger pinch with no active stylus clears a stale pencilDown immediately
+    guard.touchStart([pencil], 1000);
+    expect(guard.touchStart([finger, finger], 1050)).toBe(false);
+    expect(guard.touchMove([finger, finger])).toBe(false);
+
+    // Explicit reset (window blur / app switch) clears pencilDown
+    guard.touchStart([pencil], 2000);
+    guard.reset();
+    expect(guard.touchMove([finger])).toBe(false);
+  });
 });
 
 describe('iPad bridge helpers', () => {

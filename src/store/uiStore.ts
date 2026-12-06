@@ -331,6 +331,8 @@ export interface NotePageStyle {
   size: 'like' | 'a4';
   /** A ready-made template instead of plain paper. */
   template?: NoteTemplateId | null;
+  /** A user-imported custom PDF template ID (takes precedence over paper & built-in templates). */
+  customTemplateId?: string | null;
 }
 
 export const DEFAULT_NOTE_PAGE_STYLE: NotePageStyle = { type: 'lined', spacingMm: 8, size: 'like' };

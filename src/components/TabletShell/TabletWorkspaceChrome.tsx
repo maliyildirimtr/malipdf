@@ -10,7 +10,7 @@
  * favorited tool+color+size shortcuts stack vertically on the right edge.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PencilQuickPalette } from './PencilQuickPalette';
 import {
   AlignCenter,
@@ -76,6 +76,8 @@ import { closeDocumentById, type AppCommandId } from '../../commands';
 import { hasClipboardAnnotations, pasteAnnotations } from '../../commands/clipboardCommands';
 import { autoSaveDirtyTabletDocuments } from '../../commands/saveCommands';
 import { insertImageFromCamera, pasteImageFromClipboard } from '../../commands/imageCommands';
+import { insertCustomTemplatePage } from '../../commands/pageCommands';
+import { useCustomTemplateStore } from '../../store/customTemplateStore';
 import { SignatureDialog } from '../SignStamp/SignatureDialog';
 import { insertSignature, insertStamp } from '../SignStamp/signStampActions';
 import { STAMP_PRESETS, todayLabel } from '../../pdf/stamps';
@@ -343,6 +345,18 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
     };
   }, [togglePenAndEraser]);
 
+  const customTemplates = useCustomTemplateStore((s) => s.templates);
+  const defaultCustomTemplateId = useCustomTemplateStore((s) => s.defaultTemplateId);
+  const quickCustomTemplates = useMemo(() => {
+    if (customTemplates.length === 0) return [];
+    const sorted = [...customTemplates].sort((a, b) => {
+      if (a.id === defaultCustomTemplateId) return -1;
+      if (b.id === defaultCustomTemplateId) return 1;
+      return b.createdAt - a.createdAt;
+    });
+    return sorted.slice(0, 3);
+  }, [customTemplates, defaultCustomTemplateId]);
+
   const activeDoc = activeDocId ? documents.get(activeDocId) ?? null : null;
   const isDirty = activeDoc ? activeDoc.currentStateId !== activeDoc.savedStateId : false;
   const isIphone = isIphoneDevice();
@@ -354,7 +368,7 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
       const closed = await closeDocumentById(activeDoc.id);
       if (!closed) return;
     }
-    await autoSaveDirtyTabletDocuments();
+    await autoSaveDirtyTabletDocuments({ force: true });
     setActiveView('library');
   };
 
@@ -948,6 +962,23 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
                 <span>Insert Formula…</span>
               </button>
               <div className={styles.popoverDivider} />
+              {quickCustomTemplates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  className={styles.popoverItem}
+                  onClick={() => { setPopover(null); void insertCustomTemplatePage(tpl.id); }}
+                >
+                  <Star
+                    size={16}
+                    fill={tpl.id === defaultCustomTemplateId ? '#f59e0b' : 'none'}
+                    color={tpl.id === defaultCustomTemplateId ? '#f59e0b' : 'currentColor'}
+                  />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 210 }} data-no-translate>
+                    + {tpl.name}
+                  </span>
+                </button>
+              ))}
               <button
                 type="button"
                 className={styles.popoverItem}
@@ -2141,6 +2172,10 @@ export function TabletBottomPagePill({ onCommand }: { onCommand: (commandId: App
     };
   }, []);
 
+  const defaultCustomTemplate = useCustomTemplateStore((s) => s.getDefaultTemplate());
+  const iphoneEditMode = useUIStore((s) => s.iphoneEditMode);
+  const canQuickAddPage = !(isIphoneDevice() && !iphoneEditMode);
+
   if (!activeDoc || keyboardOpen) return null;
 
   const pageNumber = activeDoc.activePageIndex + 1;
@@ -2178,6 +2213,23 @@ export function TabletBottomPagePill({ onCommand }: { onCommand: (commandId: App
       >
         <ChevronRight size={17} />
       </button>
+      {canQuickAddPage && (
+        <button
+          type="button"
+          className={styles.pillBtn}
+          aria-label={defaultCustomTemplate ? `Insert template: ${defaultCustomTemplate.name}` : 'Insert Note Page…'}
+          title={defaultCustomTemplate ? `+ ${defaultCustomTemplate.name}` : 'Insert Note Page…'}
+          onClick={() => {
+            if (defaultCustomTemplate) {
+              void insertCustomTemplatePage(defaultCustomTemplate.id);
+            } else {
+              onCommand('page.insertNotePage');
+            }
+          }}
+        >
+          <Plus size={16} />
+        </button>
+      )}
 
       <div className={styles.pillDivider} />
 

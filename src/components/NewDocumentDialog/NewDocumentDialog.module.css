@@ -787,6 +787,181 @@
   color: #4c93e6;
 }
 
+/* ─── Custom PDF Page Templates ("My PDF Templates") ─────────────────────── */
+
+.customTplSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.customTplHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.customTplActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.customTplActionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, #cccccc);
+  background: var(--bg-primary, #ffffff);
+  color: var(--text-secondary, #555555);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.customTplActionBtn:hover:not(:disabled) {
+  border-color: var(--accent-color, #0066ff);
+  color: var(--accent-color, #0066ff);
+}
+
+.customTplImportBtn {
+  border-color: rgba(45, 120, 196, 0.48);
+  background: rgba(45, 120, 196, 0.12);
+  color: #1d5d9f;
+}
+
+.customTplImportBtn:hover:not(:disabled) {
+  background: rgba(45, 120, 196, 0.22);
+}
+
+.customTplEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--border-color, #cbd5e1);
+  background: var(--bg-secondary, #f8fafc);
+  color: var(--text-secondary, #64748b);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.customTplEmpty:hover:not(:disabled) {
+  border-color: var(--accent-color, #0066ff);
+  color: var(--text-primary, #1e293b);
+}
+
+.customTplItem {
+  flex-shrink: 0;
+  width: 82px;
+}
+
+.customTplPreview {
+  position: relative;
+  width: 72px;
+  height: 68px;
+  background: #ffffff;
+  border: 2px solid var(--border-color, #d4dbe6);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.customTplLandscape {
+  width: 84px;
+  height: 54px;
+  margin: 7px 0;
+}
+
+.customTplThumbImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.customTplPinBtn,
+.customTplDelBtn {
+  position: absolute;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  background: rgba(15, 23, 42, 0.68);
+  color: #ffffff;
+  opacity: 0.85;
+  transition: opacity 0.12s ease, transform 0.12s ease, background 0.12s ease;
+}
+
+.customTplPinBtn {
+  left: 3px;
+}
+
+.customTplPinActive {
+  background: #f59e0b;
+  color: #ffffff;
+  opacity: 1;
+}
+
+.customTplDelBtn {
+  right: 3px;
+}
+
+.customTplDelBtn:hover {
+  background: #ef4444;
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.customTplLabel {
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+:global([data-theme="dark"]) .customTplActionBtn {
+  background: #333;
+  border-color: #555;
+  color: #d4d4d8;
+}
+
+:global([data-theme="dark"]) .customTplImportBtn {
+  background: rgba(56, 139, 253, 0.18);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #7cc0ff;
+}
+
+:global([data-theme="dark"]) .customTplEmpty {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #a1a1aa;
+}
+
+:global([data-theme="dark"]) .customTplPreview {
+  border-color: #4b5563;
+}
+
 @media (max-width: 560px) {
   .dialog {
     width: calc(100vw - 16px);

@@ -42,7 +42,7 @@ const faqs = [
     id: 'windows',
     question: 'Where can I download MaliPDF?',
     answer:
-      'MaliPDF is available on the App Store for Mac, iPad, and iPhone, on the Microsoft Store for Windows 10 and 11, and as a Developer ID signed macOS .dmg installer — all unified on v1.8.1.',
+      'MaliPDF is available on the App Store for Mac, iPad, and iPhone, on the Microsoft Store for Windows 10 and 11, and as a Developer ID signed macOS .dmg installer — all unified on v1.8.2.',
   },
 ];
 

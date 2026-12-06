@@ -22,26 +22,57 @@ export function fingerNavigates(pointerType: string, tool: ToolType, pencilOnly:
 type TouchWithType = Touch & { touchType?: 'stylus' | 'direct' };
 const isStylus = (touch: Touch) => (touch as TouchWithType).touchType === 'stylus';
 
+/** Maximum time a stale stylus-down flag can persist without any active stylus touch. */
+const STALE_PENCIL_DOWN_MS = 15_000;
+
 /** Decides which touches may scroll: never the Pencil, never a palm next to it. */
 export class StylusScrollGuard {
   private pencilDown = false;
+  private pencilDownAt = -Infinity;
   private pencilUpAt = -Infinity;
+
+  reset(): void {
+    this.pencilDown = false;
+  }
 
   /** True when the touch must not scroll (the caller prevents its default). */
   touchStart(touches: ArrayLike<Touch>, timeStamp: number): boolean {
+    const list = Array.from(touches);
+    if (list.some(isStylus)) {
+      this.pencilDown = true;
+      this.pencilDownAt = timeStamp;
+      return true;
+    }
+    // Two-finger pinch/scroll with no active stylus always clears any stale pencilDown flag.
+    if (list.length >= 2) {
+      this.pencilDown = false;
+      return false;
+    }
+    // Self-heal if WebKit dropped a previous stylus touchend/touchcancel.
+    if (this.pencilDown && timeStamp - this.pencilDownAt > STALE_PENCIL_DOWN_MS) {
+      this.pencilDown = false;
+    }
+    const sinceUp = timeStamp - this.pencilUpAt;
+    return this.pencilDown || (sinceUp >= 0 && sinceUp < PALM_AFTER_PENCIL_MS);
+  }
+
+  touchMove(touches: ArrayLike<Touch>): boolean {
     if (Array.from(touches).some(isStylus)) {
       this.pencilDown = true;
       return true;
     }
-    return this.pencilDown || timeStamp - this.pencilUpAt < PALM_AFTER_PENCIL_MS;
+    return this.pencilDown;
   }
 
-  touchMove(touches: ArrayLike<Touch>): boolean {
-    return this.pencilDown || Array.from(touches).some(isStylus);
-  }
-
-  touchEnd(changed: ArrayLike<Touch>, timeStamp: number): void {
+  touchEnd(changed: ArrayLike<Touch>, timeStamp: number, remainingTouches?: ArrayLike<Touch>): void {
     if (Array.from(changed).some(isStylus)) {
+      this.pencilDown = false;
+      this.pencilUpAt = timeStamp;
+      return;
+    }
+    // WebKit touchcancel on iPadOS can omit touchType='stylus' in changedTouches.
+    // If zero active touches remain on screen, the Pencil is definitely lifted.
+    if (remainingTouches !== undefined && remainingTouches.length === 0 && this.pencilDown) {
       this.pencilDown = false;
       this.pencilUpAt = timeStamp;
     }
@@ -104,20 +135,31 @@ export function useStylusScrollGuard(
       if (event.touches.length === 0) {
         fingerManipulating = false;
       }
-      // Only clear pencilDown if no stylus touch remains active.
+      // Clear pencilDown when no stylus touch remains active.
       if (!Array.from(event.touches).some(isStylus)) {
-        guard.touchEnd(event.changedTouches, event.timeStamp);
+        guard.touchEnd(event.changedTouches, event.timeStamp, event.touches);
       }
+    };
+    const resetGuard = () => {
+      fingerManipulating = false;
+      guard.reset();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') resetGuard();
     };
     element.addEventListener('touchstart', start, { passive: false });
     element.addEventListener('touchmove', move, { passive: false });
     element.addEventListener('touchend', end);
     element.addEventListener('touchcancel', end);
+    window.addEventListener('blur', resetGuard);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       element.removeEventListener('touchstart', start);
       element.removeEventListener('touchmove', move);
       element.removeEventListener('touchend', end);
       element.removeEventListener('touchcancel', end);
+      window.removeEventListener('blur', resetGuard);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [ref, enabled, shouldBlockFingerTouch]);
 }

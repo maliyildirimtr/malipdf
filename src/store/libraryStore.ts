@@ -125,6 +125,8 @@ export interface UpsertLibraryDocInput {
   coverTheme?: CoverThemeId;
   pageCount?: number;
   writeBytes?: boolean;
+  /** Skip re-rendering the cover thumbnail via pdf.js when one already exists (used by silent auto-save). */
+  skipThumbnail?: boolean;
 }
 
 interface LibraryStore {
@@ -162,7 +164,13 @@ interface LibraryStore {
   deleteFolder: (folderId: string) => Promise<void>;
 
   upsertDocument: (input: UpsertLibraryDocInput) => Promise<LibraryDocument>;
-  recordDocumentSaved: (filePath: string, title: string, bytes: Uint8Array, pageCount?: number) => Promise<void>;
+  recordDocumentSaved: (
+    filePath: string,
+    title: string,
+    bytes: Uint8Array,
+    pageCount?: number,
+    options?: { skipThumbnail?: boolean },
+  ) => Promise<void>;
   openLibraryDocument: (itemId: string) => Promise<void>;
   createQuickNote: (folderId?: string | null) => Promise<void>;
   renameDocument: (itemId: string, newName: string) => Promise<void>;
@@ -416,6 +424,7 @@ export const useLibraryStore = create<LibraryStore>()((set, get) => ({
     coverTheme,
     pageCount,
     writeBytes = true,
+    skipThumbnail = false,
   }) => {
     const state = get();
     const existingByPath = filePath
@@ -448,7 +457,8 @@ export const useLibraryStore = create<LibraryStore>()((set, get) => ({
       await writeLibraryPdfBytes(resolvedPath, bytes);
     }
 
-    const rendered = await renderPdfCoverThumbnail(bytes);
+    const shouldRenderThumbnail = !skipThumbnail || !existingByPath?.thumbnail;
+    const rendered = shouldRenderThumbnail ? await renderPdfCoverThumbnail(bytes) : null;
     const now = Date.now();
     const resolvedTitle = ensurePdfExtension(sanitizeFileName(title));
 
@@ -508,7 +518,7 @@ export const useLibraryStore = create<LibraryStore>()((set, get) => ({
     return created;
   },
 
-  recordDocumentSaved: async (filePath, title, bytes, pageCount) => {
+  recordDocumentSaved: async (filePath, title, bytes, pageCount, options) => {
     const isVirtual = filePath.startsWith(PREVIEW_PREFIX) || filePath.startsWith(CLOUD_CACHE_PREFIX);
     if (!get().initialized && !isIpadApp() && !isVirtual) return;
     // On Desktop, if the user saves a normal OS file outside the Library and it isn't already in Library, don't force it in.
@@ -519,6 +529,7 @@ export const useLibraryStore = create<LibraryStore>()((set, get) => ({
       bytes,
       pageCount,
       writeBytes: !isIpadApp() || isVirtual,
+      skipThumbnail: options?.skipThumbnail,
     });
   },
 
