@@ -3,11 +3,18 @@
  * it — to the clipboard as a sharp PNG, ready to paste here or elsewhere.
  */
 import { useAnnotationStore } from '../store/annotationStore';
+import { useAssetStore } from '../store/assetStore';
+import { useHistoryStore, makeAddAction } from '../store/historyStore';
+import { useSelectionStore } from '../store/selectionStore';
 import { getDocumentProxy } from '../pdf/documentManager';
 import { createPageTransform, pdfRectToScreenBounds } from '../pdf/coordinateTransform';
-import { renderAnnotations } from '../pdf/annotationRenderer';
-import type { PdfRect } from '../types/annotations';
+import { isMultiplyAnnotation, renderAnnotations } from '../pdf/annotationRenderer';
+import { normalizeAndCreateImageAsset } from '../pdf/imageUtils';
+import type { ImageAnnotation, PdfRect } from '../types/annotations';
 import type { DocumentIdentity } from '../types/documentSession';
+import { copyImageToClipboard } from './clipboardCommands';
+import { isTabletMode } from '../platform/touchMode';
+import { nanoid } from '../utils/nanoid';
 import { errorMessage, notifyUser } from '../utils/notify';
 
 /** Pixels per PDF point in the snapshot (≈ 216 dpi). */
@@ -40,35 +47,91 @@ export async function renderSnapshot(identity: DocumentIdentity, pageIndex: numb
     viewport: transform.viewport,
     transform: [1, 0, 0, 1, -region.x, -region.y],
   }).promise;
-  const annotations = useAnnotationStore.getState().getPageAnnotations(identity.docId, pageIndex).filter((a) => !a.hidden);
+  const visible = useAnnotationStore.getState().getPageAnnotations(identity.docId, pageIndex).filter((a) => !a.hidden);
+  const ordered = [
+    ...visible.filter((a) => a.type === 'image'),
+    ...visible.filter(isMultiplyAnnotation),
+    ...visible.filter((a) => a.type !== 'image' && !isMultiplyAnnotation(a)),
+  ];
   ctx.save();
   ctx.translate(-region.x, -region.y);
-  renderAnnotations(ctx, annotations, transform, 1, identity);
+  renderAnnotations(ctx, ordered, transform, 1, identity);
   ctx.restore();
   return canvas;
 }
 
-async function writeClipboard(blob: Blob): Promise<void> {
-  const api = window.electronAPI;
-  if (api?.writeClipboardImage) {
-    await api.writeClipboardImage(await blob.arrayBuffer());
-    return;
+async function writeClipboardBestEffort(blob: Blob): Promise<void> {
+  try {
+    const api = window.electronAPI;
+    if (api?.writeClipboardImage) {
+      await api.writeClipboardImage(await blob.arrayBuffer());
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    }
+  } catch {
+    // iPadOS WKWebView may block async system clipboard writes; in-app clipboard still succeeds.
   }
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
 }
 
-/** Copy `rect` (PDF space) of a page to the clipboard. */
+/** Copy `rect` (PDF space) of a page to both the in-app and system clipboard. */
 export async function copySnapshot(identity: DocumentIdentity, pageIndex: number, rect: PdfRect, rotation = 0): Promise<boolean> {
   try {
     const canvas = await renderSnapshot(identity, pageIndex, rect, rotation);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     canvas.width = canvas.height = 0;
     if (!blob) throw new Error('Could not make the image.');
-    await writeClipboard(blob);
-    notifyUser('success', 'Snapshot copied. Paste it with ⌘V — here, in Notes, Word or anywhere.');
+    const buf = await blob.arrayBuffer();
+    copyImageToClipboard(buf, 'image/png', { width: rect.width, height: rect.height });
+    void writeClipboardBestEffort(blob);
+    notifyUser(
+      'success',
+      isTabletMode()
+        ? 'Snapshot copied — tap empty space with Select or Lasso to paste.'
+        : 'Snapshot copied. Paste it with ⌘V — here, in Notes, Word or anywhere.',
+    );
     return true;
   } catch (error) {
     notifyUser('error', `The snapshot could not be copied: ${errorMessage(error)}`);
+    return false;
+  }
+}
+
+/** Capture `rect` (PDF space) and insert it immediately as a movable/resizable image annotation. */
+export async function insertSnapshotAsImage(identity: DocumentIdentity, pageIndex: number, rect: PdfRect, rotation = 0): Promise<boolean> {
+  try {
+    const canvas = await renderSnapshot(identity, pageIndex, rect, rotation);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    canvas.width = canvas.height = 0;
+    if (!blob) throw new Error('Could not make the image.');
+    const buf = await blob.arrayBuffer();
+    copyImageToClipboard(buf, 'image/png', { width: rect.width, height: rect.height });
+    const asset = await normalizeAndCreateImageAsset(buf, 'image/png', { compactPhotos: true });
+    useAssetStore.getState().addAsset(identity, asset);
+    const now = Date.now();
+    const ann: ImageAnnotation = {
+      id: nanoid(),
+      pageIndex,
+      type: 'image',
+      color: '#000000',
+      opacity: 1,
+      locked: false,
+      createdAt: now,
+      updatedAt: now,
+      x: rect.x + 14,
+      y: Math.max(0, rect.y - 14),
+      width: rect.width,
+      height: rect.height,
+      assetId: asset.id,
+    };
+    useAnnotationStore.getState().addAnnotation(identity.docId, ann);
+    useHistoryStore.getState().push(makeAddAction(identity.docId, ann));
+    useSelectionStore.getState().selectAnnotation(identity, pageIndex, ann.id);
+    notifyUser('success', 'Area captured as image.');
+    return true;
+  } catch (error) {
+    notifyUser('error', `The snapshot could not be inserted: ${errorMessage(error)}`);
     return false;
   }
 }

@@ -8,8 +8,8 @@
 import { useEffect, type RefObject } from 'react';
 import type { ToolType } from '../types/annotations';
 
-/** Tools a finger still uses (taps) when the Pencil does the drawing. */
-const FINGER_TAP_TOOLS: ReadonlySet<ToolType> = new Set<ToolType>(['select', 'text', 'note']);
+/** Tools a finger still uses (taps / area capture) when the Pencil does the drawing. */
+const FINGER_TAP_TOOLS: ReadonlySet<ToolType> = new Set<ToolType>(['select', 'text', 'note', 'snapshot']);
 
 /** A touch within this time after the Pencil lifted is a resting palm. */
 export const PALM_AFTER_PENCIL_MS = 600;

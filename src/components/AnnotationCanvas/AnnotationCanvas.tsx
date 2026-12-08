@@ -87,7 +87,8 @@ import { buildReplayPlan, replayFrame, type ReplayItem } from '../../pdf/inkRepl
 import { REPLAY_INK_EVENT, type ReplayInkDetail } from './replayEvents';
 import { FloatingInspector } from '../Properties/FloatingInspector';
 import { LassoActionBar } from '../Properties/LassoActionBar';
-import { moveSelectionToPage } from '../../commands/clipboardCommands';
+import { CanvasTapMenu, RegionCaptureBar } from '../Properties/CanvasTapMenu';
+import { hasClipboardContent, moveSelectionToPage, pasteAtPoint } from '../../commands/clipboardCommands';
 import { playEraseSound, playShapeSnapSound, playWritingTick } from '../../utils/inkSounds';
 import { isTabletMode } from '../../platform/touchMode';
 import { getAnnotationBounds, getGroupBounds } from '../../pdf/annotationGeometry';
@@ -433,6 +434,10 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
   const [pdfTextEditor, setPdfTextEditor] = useState<{ found: EditableLine | null; existing: TextEditAnnotation | null; draft: string } | null>(null);
   // Crop tool: the region waiting for "Crop" / "Cancel".
   const [cropPending, setCropPending] = useState<{ rect: PdfRect; box: { x: number; y: number; width: number; height: number } } | null>(null);
+  // Dragged empty PDF region (via Select / Lasso / Snapshot) awaiting "Copy Screenshot" / "Insert as Image".
+  const [regionCapture, setRegionCapture] = useState<{ rect: PdfRect; box: { x: number; y: number; width: number; height: number } } | null>(null);
+  // Empty-space tap menu (Paste, Area Screenshot, Image, Text) when using Select or Lasso.
+  const [emptyTapMenu, setEmptyTapMenu] = useState<{ screenX: number; screenY: number; pdfX: number; pdfY: number } | null>(null);
 
 
   // Narrow selectors: whole-store subscriptions re-rendered every mounted page
@@ -447,6 +452,8 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
   const openNote = useUIStore(state => state.openNote);
   useEffect(() => {
     if (activeTool !== 'crop') setCropPending(null);
+    setRegionCapture(null);
+    setEmptyTapMenu(null);
   }, [activeTool]);
   const iphonePreviewOnly = useUIStore(state => isIphonePreviewOnly(state));
   const interactionTool: ToolType = iphonePreviewOnly ? 'hand' : (temporaryTool ?? activeTool);
@@ -535,7 +542,18 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     }
   }, [activeTool, identity, selectedIdsArray.length]);
 
-  // Clear the selection when the user clicks outside all pages (e.g. DocumentArea background, sidebar).
+  // Dismiss floating empty-tap / region-capture menus on outside pointerdown or Escape.
+  useEffect(() => {
+    if (!emptyTapMenu && !regionCapture) return;
+    const onOutsideDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.('[data-keeps-selection]')) return;
+      setEmptyTapMenu(null);
+      setRegionCapture(null);
+    };
+    document.addEventListener('pointerdown', onOutsideDown);
+    return () => document.removeEventListener('pointerdown', onOutsideDown);
+  }, [emptyTapMenu, regionCapture]);
   // Clicking on any page will be handled by that page's onPointerDown.
   useEffect(() => {
     if (selectedIdsArray.length === 0) return;
@@ -567,7 +585,10 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
         }
       }
       if (e.key === 'Escape') {
-        if (mode.current !== 'idle') {
+        if (emptyTapMenu || regionCapture) {
+          setEmptyTapMenu(null);
+          setRegionCapture(null);
+        } else if (mode.current !== 'idle') {
           cancelActiveInteraction();
         } else if (selectedIdsArray.length > 0) {
           useSelectionStore.getState().clearSelection(identity);
@@ -577,7 +598,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
 
     document.addEventListener('keydown', handleGlobalKeydown, true);
     return () => document.removeEventListener('keydown', handleGlobalKeydown, true);
-  }, [identity, selectedIdsArray.length]);
+  }, [identity, selectedIdsArray.length, emptyTapMenu, regionCapture]);
 
   const { scale, cssWidth: width, cssHeight: height } = transform;
 
@@ -1784,6 +1805,10 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       setCropPending({ rect, box: { x, y, width: w, height: h } });
       return;
     }
+    if (isTabletMode()) {
+      setRegionCapture({ rect, box: { x, y, width: w, height: h } });
+      return;
+    }
     void import('../../commands/snapshotCommands').then((m) => m.copySnapshot(identity, pageIndex, rect, transform.displayRotation));
   }
 
@@ -1808,6 +1833,8 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (emptyTapMenu) setEmptyTapMenu(null);
+    if (regionCapture) setRegionCapture(null);
     if (textEditingRef.current && textOverlay && document.activeElement !== textareaRef.current) {
       // The text box lost focus to the toolbar (style change): a click on the
       // page finishes it, like clicking away from a focused box does.
@@ -3058,20 +3085,26 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
 
     const isModifier = e.metaKey || e.shiftKey;
 
-    if (Math.hypot(ex - sx, ey - sy) < 4) {
-      // Empty click
+    if (Math.hypot(ex - sx, ey - sy) < 6) {
+      // Empty click / tap
       if (isModifier) {
         // Modifier + empty click -> restore previous selection
         useSelectionStore.getState().setSelection(identity, pageIndex, selectionBefore.current);
-      } else {
-        // Plain empty click -> clear selection (already optimistically cleared in down)
+      } else if (selectionBefore.current.length === 0 || hasClipboardContent()) {
+        // Plain tap on empty space -> open floating Paste / Area Screenshot / Image / Text menu
+        const pdfPt = screenToPdfPoint(sx, sy);
+        setEmptyTapMenu({ screenX: sx, screenY: sy, pdfX: pdfPt.x, pdfY: pdfPt.y });
       }
       return;
     }
 
     // Convert rubber-band corners to PDF space
+    const boxX = Math.max(0, Math.min(sx, ex));
+    const boxY = Math.max(0, Math.min(sy, ey));
+    const boxW = Math.min(transform.cssWidth, Math.max(sx, ex)) - boxX;
+    const boxH = Math.min(transform.cssHeight, Math.max(sy, ey)) - boxY;
     const selectionRect = screenRectToPdfBounds(
-      { x: Math.min(sx, ex), y: Math.min(sy, ey), width: Math.abs(ex - sx), height: Math.abs(ey - sy) },
+      { x: boxX, y: boxY, width: Math.max(1, boxW), height: Math.max(1, boxH) },
       transform,
     );
 
@@ -3096,6 +3129,12 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     }
     
     useSelectionStore.getState().setSelection(identity, pageIndex, finalSelection);
+
+    // If the user dragged over a PDF region with no annotations inside, offer
+    // instant Area Screenshot / Insert as Image right on that selection!
+    if (finalSelection.length === 0 && !isModifier && boxW >= 16 && boxH >= 16) {
+      setRegionCapture({ rect: selectionRect, box: { x: boxX, y: boxY, width: boxW, height: boxH } });
+    }
   }
 
   function matchesLassoFilter(ann: Annotation): boolean {
@@ -3116,7 +3155,12 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
     if (pts.length < 2 || length < 12) {
       // A click, not a loop: keep the previous selection when adding.
-      if (additive) useSelectionStore.getState().setSelection(identity, pageIndex, selectionBefore.current);
+      if (additive) {
+        useSelectionStore.getState().setSelection(identity, pageIndex, selectionBefore.current);
+      } else if (pts[0] && (selectionBefore.current.length === 0 || hasClipboardContent())) {
+        const pdfPt = screenToPdfPoint(pts[0].x, pts[0].y);
+        setEmptyTapMenu({ screenX: pts[0].x, screenY: pts[0].y, pdfX: pdfPt.x, pdfY: pdfPt.y });
+      }
       return;
     }
     const polygon = lassoOptions.mode === 'rectangle'
@@ -3145,6 +3189,30 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       pageIndex,
       annotations.filter((a) => inside.has(a.id)).map((a) => a.id),
     );
+
+    // Dragged a lasso over PDF content with no annotations inside -> offer
+    // instant Area Screenshot / Insert as Image on the enclosed PDF region!
+    if (inside.size === 0 && !additive) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      const samplePts = lassoOptions.mode === 'rectangle' ? [pts[0], pts[pts.length - 1]] : pts;
+      for (const p of samplePts) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const x = Math.max(0, minX);
+      const y = Math.max(0, minY);
+      const w = Math.min(transform.cssWidth, maxX) - x;
+      const h = Math.min(transform.cssHeight, maxY) - y;
+      if (w >= 16 && h >= 16) {
+        const rect = screenRectToPdfBounds({ x, y, width: w, height: h }, transform);
+        setRegionCapture({ rect, box: { x, y, width: w, height: h } });
+      }
+    }
   }
 
   // ── Move ─────────────────────────────────────────────────────────────────
@@ -3651,6 +3719,15 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       }}
     >
       <canvas
+        ref={annotationCanvasRef}
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          pointerEvents: 'none',
+        }}
+      />
+      <canvas
         ref={highlightCanvasRef}
         style={{
           position: 'absolute',
@@ -3658,15 +3735,6 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
           top: 0,
           pointerEvents: 'none',
           mixBlendMode: 'multiply',
-        }}
-      />
-      <canvas
-        ref={annotationCanvasRef}
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          pointerEvents: 'none',
         }}
       />
       <div ref={inkGroupRef} style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, pointerEvents: 'none' }}>
@@ -3842,6 +3910,82 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
           />
         );
       })()}
+
+      {regionCapture && (
+        <div style={{ position: 'absolute', inset: 0, zIndex: 34, pointerEvents: 'none' }}>
+          <svg width="100%" height="100%" style={{ position: 'absolute', inset: 0 }}>
+            <rect
+              x={regionCapture.box.x}
+              y={regionCapture.box.y}
+              width={regionCapture.box.width}
+              height={regionCapture.box.height}
+              fill="rgba(37, 99, 235, 0.08)"
+              stroke="#2563eb"
+              strokeWidth={1.6}
+              strokeDasharray="6 4"
+              rx={4}
+            />
+          </svg>
+          <RegionCaptureBar
+            box={regionCapture.box}
+            canvasRef={interactionRef}
+            onCopyScreenshot={() => {
+              const targetRect = regionCapture.rect;
+              setRegionCapture(null);
+              void import('../../commands/snapshotCommands').then((m) =>
+                m.copySnapshot(identity, pageIndex, targetRect, transform.displayRotation),
+              );
+              if (activeTool === 'snapshot') {
+                useUIStore.getState().setActiveTool('lasso');
+              }
+            }}
+            onInsertAsImage={() => {
+              const targetRect = regionCapture.rect;
+              setRegionCapture(null);
+              void import('../../commands/snapshotCommands').then((m) =>
+                m.insertSnapshotAsImage(identity, pageIndex, targetRect, transform.displayRotation),
+              );
+              if (activeTool === 'snapshot') {
+                useUIStore.getState().setActiveTool('select');
+              }
+            }}
+            onCancel={() => {
+              setRegionCapture(null);
+              if (activeTool === 'snapshot') {
+                useUIStore.getState().setActiveTool('lasso');
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {emptyTapMenu && !textOverlay && !regionCapture && (
+        <CanvasTapMenu
+          screenX={emptyTapMenu.screenX}
+          screenY={emptyTapMenu.screenY}
+          canvasRef={interactionRef}
+          hasClipboard={hasClipboardContent()}
+          onPaste={() => {
+            const targetPt = { x: emptyTapMenu.pdfX, y: emptyTapMenu.pdfY };
+            setEmptyTapMenu(null);
+            void pasteAtPoint(identity, pageIndex, targetPt, transform.cropBox);
+          }}
+          onAreaScreenshot={() => {
+            setEmptyTapMenu(null);
+            useUIStore.getState().setActiveTool('snapshot');
+          }}
+          onInsertImage={() => {
+            setEmptyTapMenu(null);
+            void import('../../commands/imageCommands').then((m) => m.insertImageFromFile());
+          }}
+          onInsertText={() => {
+            const pt = emptyTapMenu;
+            setEmptyTapMenu(null);
+            openTextOverlay(pt.screenX, pt.screenY, pt.pdfX, pt.pdfY);
+          }}
+          onClose={() => setEmptyTapMenu(null)}
+        />
+      )}
 
       {cropPending && (
         <div className="crop-pending" style={{ position: 'absolute', inset: 0, zIndex: 35, pointerEvents: 'none' }}>

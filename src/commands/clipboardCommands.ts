@@ -11,17 +11,19 @@
  * Paste goes to the active page of the active document; pasting back onto the
  * page it was copied from offsets each paste so copies do not stack exactly.
  */
-import type { Annotation } from '../types/annotations';
+import type { Annotation, ImageAnnotation, PdfPoint, PdfRect } from '../types/annotations';
 import type { DocumentIdentity } from '../types/documentSession';
 import type { ImageAsset } from '../store/assetStore';
 import { useAnnotationStore } from '../store/annotationStore';
 import { useAssetStore } from '../store/assetStore';
 import { useDocumentStore } from '../store/documentStore';
-import { useHistoryStore, makeBatchAction, makeRemoveAction, type HistoryActionDraft } from '../store/historyStore';
+import { useHistoryStore, makeAddAction, makeBatchAction, makeRemoveAction, type HistoryActionDraft } from '../store/historyStore';
 import { useSelectionStore } from '../store/selectionStore';
 import { documentSessionStore } from '../store/documentSessionStore';
 import { translateAnnotation } from '../pdf/annotationTransform';
 import { getGroupBounds } from '../pdf/annotationGeometry';
+import { calculateDefaultImageBounds, normalizeAndCreateImageAsset } from '../pdf/imageUtils';
+import { notifyUser } from '../utils/notify';
 import { nanoid } from '../utils/nanoid';
 
 /** Offset (PDF points) applied per repeated paste / duplicate on the same page. */
@@ -36,7 +38,15 @@ interface ClipboardContents {
   pasteCount: number;
 }
 
+interface ImageClipboardContents {
+  data: ArrayBuffer;
+  mimeType: string;
+  /** Original captured PDF size (points) so pasted snapshots keep their exact readable scale. */
+  preferredSizePt?: { width: number; height: number };
+}
+
 let clipboard: ClipboardContents | null = null;
+let imageClipboard: ImageClipboardContents | null = null;
 
 export interface SelectionContext {
   identity: DocumentIdentity;
@@ -62,6 +72,28 @@ export function hasClipboardAnnotations(): boolean {
   return clipboard !== null;
 }
 
+export function hasClipboardImage(): boolean {
+  return imageClipboard !== null;
+}
+
+export function hasClipboardContent(): boolean {
+  return clipboard !== null || imageClipboard !== null;
+}
+
+export function getClipboardImage(): ImageClipboardContents | null {
+  return imageClipboard;
+}
+
+/** Store a captured/copied image (e.g. Area Screenshot) in the in-app clipboard. */
+export function copyImageToClipboard(
+  data: ArrayBuffer,
+  mimeType = 'image/png',
+  preferredSizePt?: { width: number; height: number },
+): void {
+  imageClipboard = { data: data.slice(0), mimeType, preferredSizePt };
+  clipboard = null;
+}
+
 /** Marker string written to the system clipboard for the current copy. */
 export function clipboardMarker(): string | null {
   return clipboard ? `${MARKER_PREFIX}${clipboard.token}` : null;
@@ -83,6 +115,7 @@ export function copySelection(): string | null {
       if (asset) assets.set(asset.id, asset);
     }
   }
+  imageClipboard = null;
   clipboard = {
     token: nanoid(),
     annotations: context.annotations.map((a) => structuredClone(a)),
@@ -179,6 +212,181 @@ export function pasteAnnotations(): Annotation[] {
   const pasted = insertCopies(clipboard.annotations, clipboard.assets, targetPage, offset);
   if (pasted.length > 0 && samePlace) clipboard.pasteCount += 1;
   return pasted;
+}
+
+/**
+ * Paste copied/cut annotations centered at `targetCenter` (PDF coordinates) on `pageIndex`.
+ * Used by tablet tap-to-paste so pasted strokes/shapes/images land right where you tapped.
+ */
+export function pasteAnnotationsAt(
+  pageIndex: number,
+  targetCenter: PdfPoint,
+  cropBox?: PdfRect,
+): Annotation[] {
+  if (!clipboard) return [];
+  const docStore = useDocumentStore.getState();
+  const doc = docStore.activeDocId ? docStore.documents.get(docStore.activeDocId) : undefined;
+  if (!doc || pageIndex < 0 || pageIndex >= doc.pageCount) return [];
+  const identity: DocumentIdentity = { docId: doc.id, instanceId: doc.instanceId };
+
+  const assetStore = useAssetStore.getState();
+  for (const [assetId, asset] of clipboard.assets) {
+    if (!assetStore.getAsset(identity, assetId)) assetStore.addAsset(identity, asset);
+  }
+
+  const groupBounds = getGroupBounds(clipboard.annotations);
+  let dx = 0;
+  let dy = 0;
+  if (groupBounds) {
+    const cx = groupBounds.x + groupBounds.width / 2;
+    const cy = groupBounds.y + groupBounds.height / 2;
+    let desiredX = targetCenter.x - groupBounds.width / 2;
+    let desiredY = targetCenter.y - groupBounds.height / 2;
+    if (cropBox) {
+      const maxX = Math.max(cropBox.x, cropBox.x + cropBox.width - groupBounds.width);
+      const maxY = Math.max(cropBox.y, cropBox.y + cropBox.height - groupBounds.height);
+      desiredX = Math.max(cropBox.x, Math.min(maxX, desiredX));
+      desiredY = Math.max(cropBox.y, Math.min(maxY, desiredY));
+    }
+    dx = desiredX - groupBounds.x;
+    dy = desiredY - groupBounds.y;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+      dx = targetCenter.x - cx;
+      dy = targetCenter.y - cy;
+    }
+  }
+
+  const now = Date.now();
+  const annotationStore = useAnnotationStore.getState();
+  const startIndex = annotationStore.getPageAnnotations(doc.id, pageIndex).length;
+  const copies = clipboard.annotations.map((source) => {
+    const moved = translateAnnotation(structuredClone(source), dx, dy);
+    return { ...moved, id: nanoid(), pageIndex, createdAt: now, updatedAt: now } as Annotation;
+  });
+
+  const actions: HistoryActionDraft[] = copies.map((ann, i) => ({
+    type: 'ADD_ANNOTATION',
+    docId: doc.id,
+    pageIndex,
+    annotationId: ann.id,
+    index: startIndex + i,
+    before: null,
+    after: ann,
+  }));
+  for (const ann of copies) annotationStore.addAnnotation(doc.id, ann);
+  useHistoryStore.getState().push(actions.length === 1 ? actions[0] : makeBatchAction(doc.id, actions));
+  useSelectionStore.getState().setSelection(identity, pageIndex, copies.map((a) => a.id));
+  return copies;
+}
+
+/**
+ * Paste whatever is currently on the clipboard (in-app annotations, in-app
+ * screenshot/image, or system clipboard image) centered right at `targetPdfPt`.
+ */
+export async function pasteAtPoint(
+  identity: DocumentIdentity,
+  pageIndex: number,
+  targetPdfPt: PdfPoint,
+  cropBox: { xMin: number; yMin: number; xMax: number; yMax: number; width: number; height: number },
+): Promise<boolean> {
+  if (clipboard) {
+    const pasted = pasteAnnotationsAt(pageIndex, targetPdfPt, {
+      x: cropBox.xMin,
+      y: cropBox.yMin,
+      width: cropBox.width,
+      height: cropBox.height,
+    });
+    return pasted.length > 0;
+  }
+
+  let imgData: ArrayBuffer | null = null;
+  let mimeType = 'image/png';
+  let preferredSize: { width: number; height: number } | undefined;
+
+  if (imageClipboard) {
+    imgData = imageClipboard.data.slice(0);
+    mimeType = imageClipboard.mimeType;
+    preferredSize = imageClipboard.preferredSizePt;
+  } else if (window.electronAPI?.readClipboardImage) {
+    try {
+      const clip = await window.electronAPI.readClipboardImage();
+      if (clip?.data && clip.data.byteLength > 0) {
+        imgData = clip.data;
+        mimeType = clip.mimeType || 'image/png';
+      }
+    } catch {
+      // Fall through to Web Clipboard API
+    }
+  }
+
+  if (!imgData && typeof navigator !== 'undefined' && navigator.clipboard?.read) {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        imgData = await blob.arrayBuffer();
+        mimeType = type;
+        break;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!imgData) {
+    notifyUser('info', 'Nothing to paste — copy an item or take a screenshot first.');
+    return false;
+  }
+
+  const asset = await normalizeAndCreateImageAsset(imgData, mimeType, { compactPhotos: true });
+  const currentDoc = useDocumentStore.getState().documents.get(identity.docId);
+  if (!currentDoc || currentDoc.instanceId !== identity.instanceId || pageIndex >= currentDoc.pageCount) {
+    return false;
+  }
+
+  let width = preferredSize?.width ?? asset.width;
+  let height = preferredSize?.height ?? asset.height;
+  const maxW = cropBox.width * 0.92;
+  const maxH = cropBox.height * 0.92;
+  if (preferredSize) {
+    if (width > maxW || height > maxH) {
+      const s = Math.min(maxW / width, maxH / height);
+      width *= s;
+      height *= s;
+    }
+  }
+  const bounds = preferredSize
+    ? {
+        x: Math.max(cropBox.xMin, Math.min(cropBox.xMax - width, targetPdfPt.x - width / 2)),
+        y: Math.max(cropBox.yMin, Math.min(cropBox.yMax - height, targetPdfPt.y - height / 2)),
+        width,
+        height,
+      }
+    : calculateDefaultImageBounds(asset.width, asset.height, cropBox, targetPdfPt);
+
+  useAssetStore.getState().addAsset(identity, asset);
+  const now = Date.now();
+  const ann: ImageAnnotation = {
+    id: nanoid(),
+    pageIndex,
+    type: 'image',
+    color: '#000000',
+    opacity: 1,
+    locked: false,
+    createdAt: now,
+    updatedAt: now,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    assetId: asset.id,
+  };
+  useAnnotationStore.getState().addAnnotation(identity.docId, ann);
+  useHistoryStore.getState().push(makeAddAction(identity.docId, ann));
+  useSelectionStore.getState().selectAnnotation(identity, pageIndex, ann.id);
+  return true;
 }
 
 /** Duplicate the selection in place (slightly offset). Leaves the clipboard alone. */
@@ -390,4 +598,5 @@ export function reorderSelectionLayer(direction: 'front' | 'back'): boolean {
 /** Test helper. */
 export function resetAnnotationClipboard(): void {
   clipboard = null;
+  imageClipboard = null;
 }

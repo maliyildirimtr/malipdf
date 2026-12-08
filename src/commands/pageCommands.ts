@@ -283,7 +283,7 @@ export async function insertPdfPages(bytes: Uint8Array, name: string): Promise<b
   let count = 0;
   try {
     const { PDFDocument } = await import('pdf-lib');
-    count = (await PDFDocument.load(bytes)).getPageCount();
+    count = (await PDFDocument.load(bytes, { ignoreEncryption: true })).getPageCount();
   } catch (error) {
     notifyUser('error', `Could not read ${file.name}: ${errorMessage(error)}`);
     return false;

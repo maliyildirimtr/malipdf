@@ -20,6 +20,7 @@ export function NotePageDialog() {
   const [style, setStyle] = useState<NotePageStyle>(saved);
   const [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const templates = useCustomTemplateStore((s) => s.templates);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -33,7 +34,6 @@ export function NotePageDialog() {
 
   const update = (patch: Partial<NotePageStyle>) => setStyle((s) => ({ ...s, ...patch }));
 
-  const templates = useCustomTemplateStore((s) => s.templates);
   const validCustomTemplateId = style.customTemplateId && templates.some((t) => t.id === style.customTemplateId)
     ? style.customTemplateId
     : null;

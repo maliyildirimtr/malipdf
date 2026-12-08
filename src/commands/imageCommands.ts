@@ -287,6 +287,14 @@ export async function pasteImageFromClipboard(): Promise<boolean> {
   const target = createInsertTargetSnapshot();
   if (!target) return false;
 
+  // 0. In-app image clipboard (from Area Screenshot / Lasso screenshot on iPad/desktop)
+  const { getClipboardImage } = await import('./clipboardCommands');
+  const inAppImage = getClipboardImage();
+  if (inAppImage) {
+    if (!isInsertTargetValid(target)) return false;
+    return await insertImageFromBytes(inAppImage.data.slice(0), inAppImage.mimeType, inAppImage.preferredSizePt);
+  }
+
   // 1. Native shell (iPad Capacitor Clipboard or Electron)
   if (window.electronAPI?.readClipboardImage) {
     try {

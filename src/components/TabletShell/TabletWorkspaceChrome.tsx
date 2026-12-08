@@ -762,15 +762,15 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
 
               <button
                 type="button"
-                className={`${styles.toolBtn} ${activeTool === 'lasso' ? styles.toolBtnActive : ''}`}
+                className={`${styles.toolBtn} ${activeTool === 'lasso' || activeTool === 'snapshot' ? styles.toolBtnActive : ''}`}
                 aria-label="Lasso Select"
                 title="Lasso Select — tap again for options"
                 data-tw-popover="true"
-                onClick={(e) => handleToolTap('lasso', 'tool.lasso', activeTool === 'lasso', e)}
-                onDoubleClick={(e) => handleToolDoubleTap('lasso', 'tool.lasso', activeTool === 'lasso', e)}
+                onClick={(e) => handleToolTap('lasso', 'tool.lasso', activeTool === 'lasso' || activeTool === 'snapshot', e)}
+                onDoubleClick={(e) => handleToolDoubleTap('lasso', 'tool.lasso', activeTool === 'lasso' || activeTool === 'snapshot', e)}
               >
-                <LassoSelect size={20} />
-                {activeTool === 'lasso' && <ChevronDown size={10} className={styles.toolOptionsCue} />}
+                {activeTool === 'snapshot' ? <Camera size={20} /> : <LassoSelect size={20} />}
+                {(activeTool === 'lasso' || activeTool === 'snapshot') && <ChevronDown size={10} className={styles.toolOptionsCue} />}
               </button>
 
               <button
@@ -943,6 +943,14 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
               >
                 <ClipboardPaste size={17} />
                 <span>Paste Image</span>
+              </button>
+              <button
+                type="button"
+                className={styles.popoverItem}
+                onClick={() => { setPopover(null); onCommand('tool.snapshot'); }}
+              >
+                <Camera size={17} />
+                <span>Area Screenshot</span>
               </button>
               <div className={styles.popoverDivider} />
               <button
@@ -1488,6 +1496,20 @@ export function TabletWorkspaceTopChrome({ onCommand, canExecute }: TabletWorksp
                 </div>
 
                 <div className={styles.sliderCard}>
+                  <button
+                    type="button"
+                    className={styles.toggleRow}
+                    onClick={() => {
+                      setPopover(null);
+                      onCommand('tool.snapshot');
+                    }}
+                  >
+                    <div className={styles.lassoToggleInfo}>
+                      <span>Area Screenshot</span>
+                      <span className={styles.lassoToggleDesc}>Drag any area on the page to crop &amp; copy as an image</span>
+                    </div>
+                    <Camera size={18} />
+                  </button>
                   <button
                     type="button"
                     className={styles.toggleRow}

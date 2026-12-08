@@ -1050,12 +1050,14 @@ export async function exportAnnotatedPdf(
     const info = createPdfPageExportContext(page);
 
     // Hidden annotations (Annotations panel) are left out of the output.
-    // Highlights go first (as on screen, where they sit under the ink layer):
-    // they are multiplied onto the page and never cover pen, text or images.
+    // Images/clips go first, then multiply highlights (so highlighters tint
+    // BOTH the PDF content AND pasted photos/screenshots cleanly), followed
+    // by ink strokes, shapes, text and notes on top.
     const visible = (snapshot.get(pageIndex) || []).filter((annotation) => !annotation.hidden);
     const pageAnnotations = [
+      ...visible.filter((annotation) => annotation.type === 'image'),
       ...visible.filter(isMultiply),
-      ...visible.filter((annotation) => !isMultiply(annotation)),
+      ...visible.filter((annotation) => annotation.type !== 'image' && !isMultiply(annotation)),
     ];
     if (pageAnnotations.length === 0) continue;
 

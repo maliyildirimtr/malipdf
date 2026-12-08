@@ -24,7 +24,6 @@ import type { DocumentIdentity } from '../../types/documentSession';
 import type { PageTransform } from '../../pdf/coordinateTransform';
 import { pdfRectToScreenBounds } from '../../pdf/coordinateTransform';
 import { getGroupBounds } from '../../pdf/annotationGeometry';
-import { renderAnnotations } from '../../pdf/annotationRenderer';
 import { useDocumentStore } from '../../store/documentStore';
 import { useUIStore } from '../../store/uiStore';
 import {
@@ -193,47 +192,15 @@ export function LassoActionBar({
   const handleCaptureImage = async () => {
     const groupBounds = getGroupBounds(annotations);
     if (!groupBounds) return;
-    const screenRect = pdfRectToScreenBounds(groupBounds, transform);
-    const pad = 16;
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-    const w = Math.max(24, Math.ceil(screenRect.width + pad * 2));
-    const h = Math.max(24, Math.ceil(screenRect.height + pad * 2));
-
-    const off = document.createElement('canvas');
-    off.width = Math.round(w * dpr);
-    off.height = Math.round(h * dpr);
-    const ctx = off.getContext('2d');
-    if (!ctx) return;
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, off.width, off.height);
-    ctx.save();
-    ctx.translate((-screenRect.x + pad) * dpr, (-screenRect.y + pad) * dpr);
-    renderAnnotations(ctx, annotations, transform, dpr, identity);
-    ctx.restore();
-
-    try {
-      const blob = await new Promise<Blob | null>((resolve) => off.toBlob(resolve, 'image/png'));
-      if (!blob) return;
-      if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          notifyUser('success', 'Selection image copied to clipboard');
-          return;
-        } catch {
-          // Fall through to file download
-        }
-      }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `malipdf-selection-p${pageIndex + 1}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notifyUser('success', 'Selection image saved');
-    } catch {
-      notifyUser('error', 'Could not capture selection image');
-    }
+    const padPdf = Math.min(12, Math.max(4, 10 / Math.max(transform.scale, 0.5)));
+    const rect = {
+      x: Math.max(transform.cropBox.xMin, groupBounds.x - padPdf),
+      y: Math.max(transform.cropBox.yMin, groupBounds.y - padPdf),
+      width: Math.min(transform.cropBox.width, groupBounds.width + padPdf * 2),
+      height: Math.min(transform.cropBox.height, groupBounds.height + padPdf * 2),
+    };
+    const { copySnapshot } = await import('../../commands/snapshotCommands');
+    await copySnapshot(identity, pageIndex, rect, transform.displayRotation);
   };
 
   const handleMoveToPage = (targetPage: number) => {

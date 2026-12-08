@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  copyImageToClipboard,
   copySelection,
   cutSelection,
   duplicateSelection,
+  getClipboardImage,
+  hasClipboardContent,
+  hasClipboardImage,
   isOwnClipboardMarker,
   pasteAnnotations,
+  pasteAnnotationsAt,
   resetAnnotationClipboard,
   PASTE_OFFSET,
 } from '../clipboardCommands';
@@ -121,5 +126,24 @@ describe('annotation clipboard', () => {
     expect(cutSelection()).toBeNull();
     expect(duplicateSelection()).toEqual([]);
     expect(page('A', 0)).toHaveLength(1);
+  });
+
+  it('pastes copied annotations centered at a tapped point and tracks in-app image snapshots', () => {
+    select('A', ['r1']);
+    copySelection();
+    expect(hasClipboardContent()).toBe(true);
+    expect(hasClipboardImage()).toBe(false);
+
+    const [pasted] = pasteAnnotationsAt(1, { x: 200, y: 300 }, { x: 0, y: 0, width: 600, height: 800 });
+    expect(pasted.pageIndex).toBe(1);
+    expect(pasted.type === 'shape' && pasted.startPoint).toEqual({ x: 180, y: 280 });
+    expect(pasted.type === 'shape' && pasted.endPoint).toEqual({ x: 220, y: 320 });
+
+    // Copying a cropped screenshot switches clipboard to the image
+    const pngBytes = new Uint8Array([137, 80, 78, 71]).buffer;
+    copyImageToClipboard(pngBytes, 'image/png', { width: 140, height: 90 });
+    expect(hasClipboardImage()).toBe(true);
+    expect(hasClipboardContent()).toBe(true);
+    expect(getClipboardImage()?.preferredSizePt).toEqual({ width: 140, height: 90 });
   });
 });
