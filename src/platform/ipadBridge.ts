@@ -195,6 +195,20 @@ export async function sharePdf(name: string, data: ArrayBuffer | Uint8Array): Pr
   return true;
 }
 
+/** Opens the share sheet for a PNG (AirDrop, Messages, Save Image, Notes…). */
+export async function shareImage(name: string, data: ArrayBuffer | Uint8Array): Promise<boolean> {
+  const fileName = withExtension(safeName(baseName(name)), 'png');
+  const path = `Share/${fileName}`;
+  await Filesystem.write(path, CACHE, data instanceof Uint8Array ? data : new Uint8Array(data));
+  const uri = await Filesystem.uri(path, CACHE);
+  try {
+    await callNative('Share', 'share', { title: fileName, files: [uri] });
+  } catch (error) {
+    if (!/cancel/i.test(String((error as Error)?.message ?? error))) throw error;
+  }
+  return true;
+}
+
 // ── Crash recovery (Library/Recovery/<docId>/…) ─────────────────────────────
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -383,5 +397,6 @@ export function createIpadBridge(): ElectronAPI {
       return true;
     },
     sharePdf,
+    shareImage,
   };
 }

@@ -2,7 +2,8 @@
  * Annotation clipboard: Copy / Cut / Paste / Duplicate.
  *
  * Annotations (and the image assets they reference) are kept in an in-app
- * clipboard. The system clipboard only receives a marker string, so:
+ * clipboard. The system clipboard receives a picture of them (Copy / Cut
+ * buttons) or a marker string (⌘C), so:
  *  - pasting inside MaliPDF restores the exact annotations, even across
  *    documents (image assets are carried along);
  *  - copying something else anywhere (text, an image) replaces the marker, and
@@ -25,6 +26,10 @@ import { getGroupBounds } from '../pdf/annotationGeometry';
 import { calculateDefaultImageBounds, normalizeAndCreateImageAsset } from '../pdf/imageUtils';
 import { notifyUser } from '../utils/notify';
 import { nanoid } from '../utils/nanoid';
+import { imageSize, readSystemClipboard, type SystemClip } from '../platform/systemClipboard';
+import { autoSizeTextBox, canvasMeasure } from '../pdf/textLayout';
+import { useUIStore } from '../store/uiStore';
+import type { TextAnnotation } from '../types/annotations';
 
 /** Offset (PDF points) applied per repeated paste / duplicate on the same page. */
 export const PASTE_OFFSET = 12;
@@ -47,6 +52,18 @@ interface ImageClipboardContents {
 
 let clipboard: ClipboardContents | null = null;
 let imageClipboard: ImageClipboardContents | null = null;
+/**
+ * Pixel size of the picture MaliPDF itself last put on the system clipboard
+ * along with the in-app copy. When the system clipboard still holds a picture
+ * of that size, the in-app copy is the newest one (exact vector annotations or
+ * a snapshot at its readable size); anything else was copied later elsewhere
+ * (another app, the Mac through Universal Clipboard) and is pasted instead.
+ */
+let systemCopySize: { width: number; height: number } | null = null;
+
+export function rememberSystemCopy(size: { width: number; height: number } | null): void {
+  systemCopySize = size;
+}
 
 export interface SelectionContext {
   identity: DocumentIdentity;
@@ -92,6 +109,7 @@ export function copyImageToClipboard(
 ): void {
   imageClipboard = { data: data.slice(0), mimeType, preferredSizePt };
   clipboard = null;
+  systemCopySize = null;
 }
 
 /** Marker string written to the system clipboard for the current copy. */
@@ -116,6 +134,7 @@ export function copySelection(): string | null {
     }
   }
   imageClipboard = null;
+  systemCopySize = null;
   clipboard = {
     token: nanoid(),
     annotations: context.annotations.map((a) => structuredClone(a)),
@@ -289,7 +308,14 @@ export async function pasteAtPoint(
   targetPdfPt: PdfPoint,
   cropBox: { xMin: number; yMin: number; xMax: number; yMax: number; width: number; height: number },
 ): Promise<boolean> {
-  if (clipboard) {
+  const system = await readSystemClipboard();
+  const useSystem = system !== null && !(await isOwnSystemClip(system));
+
+  if (useSystem && system.kind === 'text') {
+    return pasteTextAt(identity, pageIndex, targetPdfPt, cropBox, system.text);
+  }
+
+  if (!useSystem && clipboard) {
     const pasted = pasteAnnotationsAt(pageIndex, targetPdfPt, {
       x: cropBox.xMin,
       y: cropBox.yMin,
@@ -303,40 +329,17 @@ export async function pasteAtPoint(
   let mimeType = 'image/png';
   let preferredSize: { width: number; height: number } | undefined;
 
-  if (imageClipboard) {
+  if (useSystem && system.kind === 'image') {
+    imgData = system.data;
+    mimeType = system.mimeType;
+  } else if (imageClipboard) {
     imgData = imageClipboard.data.slice(0);
     mimeType = imageClipboard.mimeType;
     preferredSize = imageClipboard.preferredSizePt;
-  } else if (window.electronAPI?.readClipboardImage) {
-    try {
-      const clip = await window.electronAPI.readClipboardImage();
-      if (clip?.data && clip.data.byteLength > 0) {
-        imgData = clip.data;
-        mimeType = clip.mimeType || 'image/png';
-      }
-    } catch {
-      // Fall through to Web Clipboard API
-    }
-  }
-
-  if (!imgData && typeof navigator !== 'undefined' && navigator.clipboard?.read) {
-    try {
-      const items = await navigator.clipboard.read();
-      for (const item of items) {
-        const type = item.types.find((t) => t.startsWith('image/'));
-        if (!type) continue;
-        const blob = await item.getType(type);
-        imgData = await blob.arrayBuffer();
-        mimeType = type;
-        break;
-      }
-    } catch {
-      // ignore
-    }
   }
 
   if (!imgData) {
-    notifyUser('info', 'Nothing to paste — copy an item or take a screenshot first.');
+    notifyUser('info', 'Nothing to paste — copy something here, on your Mac or in another app first.');
     return false;
   }
 
@@ -383,6 +386,83 @@ export async function pasteAtPoint(
     height: bounds.height,
     assetId: asset.id,
   };
+  useAnnotationStore.getState().addAnnotation(identity.docId, ann);
+  useHistoryStore.getState().push(makeAddAction(identity.docId, ann));
+  useSelectionStore.getState().selectAnnotation(identity, pageIndex, ann.id);
+  return true;
+}
+
+/** True when the system clipboard still holds what MaliPDF put there with the in-app copy. */
+async function isOwnSystemClip(system: SystemClip): Promise<boolean> {
+  if (system.kind === 'text') {
+    // ⌘C marker (also a stale one from an earlier session: never paste it as text).
+    if (system.text.startsWith(MARKER_PREFIX)) return true;
+    return false;
+  }
+  if (!systemCopySize || (!clipboard && !imageClipboard)) return false;
+  const size = await imageSize(system.data, system.mimeType);
+  return !!size && size.width === systemCopySize.width && size.height === systemCopySize.height;
+}
+
+/** Longest text pasted into one text box. */
+const MAX_PASTED_TEXT = 20_000;
+
+/** Text box for pasted text, with the Text tool's style; top-left corner at `topLeft`. */
+export function buildPastedTextAnnotation(
+  pageIndex: number,
+  topLeft: PdfPoint,
+  cropBox: { xMin: number; yMin: number; xMax: number; yMax: number; width: number; height: number },
+  rawText: string,
+): TextAnnotation | null {
+  const content = rawText.replace(/\r\n?/g, '\n').slice(0, MAX_PASTED_TEXT).replace(/\s+$/, '');
+  if (!content.trim()) return null;
+  const opts = useUIStore.getState().toolOptions.text;
+  const style = {
+    fontFamily: opts.fontFamily,
+    fontSize: opts.fontSize,
+    bold: opts.bold,
+    italic: opts.italic,
+    underline: opts.underline,
+    align: opts.align,
+    color: opts.color,
+    backgroundColor: opts.backgroundColor,
+    borderColor: opts.borderColor ?? 'transparent',
+    borderWidth: opts.borderWidth ?? 0,
+    listStyle: opts.listStyle ?? 'none',
+  };
+  let measure: (text: string) => number;
+  try {
+    measure = canvasMeasure(style);
+  } catch {
+    measure = (text: string) => text.length * style.fontSize * 0.5;
+  }
+  const maxWidth = Math.max(80, Math.min(cropBox.width * 0.8, cropBox.xMax - topLeft.x - 8));
+  const size = autoSizeTextBox({ content, fontSize: style.fontSize, listStyle: style.listStyle }, measure, maxWidth);
+  const x = Math.max(cropBox.xMin, Math.min(cropBox.xMax - size.width, topLeft.x));
+  const top = Math.min(cropBox.yMax, Math.max(cropBox.yMin + size.height, topLeft.y));
+  const now = Date.now();
+  return {
+    id: nanoid(), pageIndex, type: 'text',
+    bounds: { x, y: top - size.height, width: size.width, height: size.height },
+    content,
+    ...style,
+    opacity: 1,
+    locked: false, createdAt: now, updatedAt: now,
+  };
+}
+
+/** Paste text as a new text box whose top-left corner is where the user tapped. */
+export function pasteTextAt(
+  identity: DocumentIdentity,
+  pageIndex: number,
+  targetPdfPt: PdfPoint,
+  cropBox: { xMin: number; yMin: number; xMax: number; yMax: number; width: number; height: number },
+  text: string,
+): boolean {
+  const doc = useDocumentStore.getState().documents.get(identity.docId);
+  if (!doc || doc.instanceId !== identity.instanceId || pageIndex >= doc.pageCount) return false;
+  const ann = buildPastedTextAnnotation(pageIndex, targetPdfPt, cropBox, text);
+  if (!ann) return false;
   useAnnotationStore.getState().addAnnotation(identity.docId, ann);
   useHistoryStore.getState().push(makeAddAction(identity.docId, ann));
   useSelectionStore.getState().selectAnnotation(identity, pageIndex, ann.id);
@@ -599,4 +679,5 @@ export function reorderSelectionLayer(direction: 'front' | 'back'): boolean {
 export function resetAnnotationClipboard(): void {
   clipboard = null;
   imageClipboard = null;
+  systemCopySize = null;
 }

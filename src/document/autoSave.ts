@@ -1,8 +1,10 @@
 /**
  * Auto Save (crash recovery).
  *
- * Every AUTOSAVE_INTERVAL_MS, each document with unsaved changes is written to
- * a recovery folder (main process, <userData>/recovery). The user's own file is
+ * A few seconds after the user pauses (and every AUTOSAVE_INTERVAL_MS as a
+ * backstop), each document with unsaved changes is written to a recovery
+ * folder (main process <userData>/recovery; Library/Recovery on iPad): the
+ * original PDF once, then only the annotations as JSON. The user's own file is
  * never touched. Snapshots disappear when a document is saved or closed, so
  * anything found at startup came from a crash / forced quit.
  */
@@ -81,6 +83,31 @@ export function buildSnapshotMeta(doc: DocumentState, now = Date.now()): Recover
   };
 }
 
+/** JSON of each page's annotation list, reused while the page is unchanged (lists are immutable). */
+const pageJson = new WeakMap<readonly Annotation[], string>();
+
+/**
+ * Same text as JSON.stringify(meta), but only pages that changed since the
+ * last snapshot are serialized again: a long notebook costs little per save.
+ */
+export function serializeSnapshotMeta(docId: string, meta: RecoverySnapshotMeta): string {
+  const state = useAnnotationStore.getState().docAnnotations.get(docId);
+  const pages = state ? [...state.pages.values()].sort((a, b) => a.pageIndex - b.pageIndex) : [];
+  const parts: string[] = [];
+  for (const page of pages) {
+    if (page.annotations.length === 0) continue;
+    let json = pageJson.get(page.annotations);
+    if (json === undefined) {
+      json = JSON.stringify(page.annotations).slice(1, -1);
+      pageJson.set(page.annotations, json);
+    }
+    parts.push(json);
+  }
+  const { annotations: _annotations, ...rest } = meta;
+  void _annotations;
+  return `${JSON.stringify(rest).slice(0, -1)},"annotations":[${parts.join(',')}]}`;
+}
+
 async function snapshotDocument(doc: DocumentState): Promise<void> {
   const electronAPI = api();
   if (!electronAPI) return;
@@ -98,7 +125,7 @@ async function snapshotDocument(doc: DocumentState): Promise<void> {
       return full ? [{ ...asset, data: full.data }] : [];
     });
 
-  await electronAPI.recoveryWrite(doc.id, JSON.stringify(meta), sendSource ? doc.sourceData : null, newAssets);
+  await electronAPI.recoveryWrite(doc.id, serializeSnapshotMeta(doc.id, meta), sendSource ? doc.sourceData : null, newAssets);
   tracked.set(doc.id, {
     stateId: doc.currentStateId,
     source: doc.sourceData,
@@ -170,15 +197,49 @@ export function runAutoSave(): Promise<void> {
   return running;
 }
 
-export function startAutoSave(intervalMs = AUTOSAVE_INTERVAL_MS): () => void {
+/** A snapshot is written this long after the last edit (a pause in writing). */
+export const AUTOSAVE_IDLE_MS = 2_500;
+
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let stopWatchingEdits: (() => void) | null = null;
+
+/**
+ * Snapshot shortly after the user pauses, like a notes app: the strokes are
+ * safe within seconds, and the work (a small JSON write) never runs mid-stroke.
+ */
+export function scheduleIdleSnapshot(delayMs = AUTOSAVE_IDLE_MS): void {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (useUIStore.getState().isDrawing) {
+      scheduleIdleSnapshot(delayMs);
+      return;
+    }
+    void runAutoSave();
+  }, delayMs);
+}
+
+export function startAutoSave(intervalMs = AUTOSAVE_INTERVAL_MS, idleMs = AUTOSAVE_IDLE_MS): () => void {
   stopAutoSave();
   timer = setInterval(() => void runAutoSave(), intervalMs);
+  stopWatchingEdits = useDocumentStore.subscribe((state, prev) => {
+    for (const doc of state.documents.values()) {
+      if (prev.documents.get(doc.id)?.currentStateId !== doc.currentStateId && isDirty(doc)) {
+        scheduleIdleSnapshot(idleMs);
+        return;
+      }
+    }
+  });
   return stopAutoSave;
 }
 
 export function stopAutoSave(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  stopWatchingEdits?.();
+  stopWatchingEdits = null;
 }
 
 /** Test helper. */

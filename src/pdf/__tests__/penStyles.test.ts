@@ -44,6 +44,38 @@ describe('pen styles', () => {
     expect(Math.abs(area / 2)).toBeLessThan(horizontal * 57 * 0.4);
   });
 
+  it('nib pens never leave beads: every joint is bridged, even with jumpy pressure', () => {
+    let seed = 3;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const jumpy: InputPoint[] = Array.from({ length: 120 }, (_, i) => ({
+      x: i * 0.8 + Math.sin(i / 6) * 4, y: 10 + Math.cos(i / 6) * 4, pressure: rnd(), timestamp: i * 8,
+    }));
+    for (const style of ['fountain', 'pencil', 'marker'] as PenStyle[]) {
+      const { commands } = styledPenShape(jumpy, 3, true, true, style);
+      let circles = 0;
+      let trapezoids = 0;
+      let sub: string[] = [];
+      for (const c of commands) {
+        sub.push(c.op);
+        if (c.op !== 'Z') continue;
+        if (sub.includes('C')) circles++; else trapezoids++;
+        sub = [];
+      }
+      // Round cap + one circle per joint; one capsule body between each pair.
+      expect(trapezoids).toBe(circles - 1);
+    }
+  });
+
+  it('a slow turn does not make the fountain pen fatter', () => {
+    const fast: InputPoint[] = Array.from({ length: 60 }, (_, i) => ({ x: i * 2, y: 0, pressure: 0.5, timestamp: i * 4 }));
+    const slow = fast.map((p, i) => ({ ...p, timestamp: i * 40 }));
+    const h = (pts: InputPoint[]) => {
+      const ys = styledPenShape(pts, 3, true, true, 'fountain').commands.flatMap((c) => ('y' in c ? [c.y] : []));
+      return Math.max(...ys) - Math.min(...ys);
+    };
+    expect(h(slow) / h(fast)).toBeLessThan(1.35);
+  });
+
   it('maps shapes point by point', () => {
     const shape = mapShape(styledPenShape(line(), 4, false, false, 'marker'), (x, y) => ({ x: x * 2, y: -y }));
     expect(shape.commands.some((c) => 'y' in c && c.y < 0)).toBe(true);

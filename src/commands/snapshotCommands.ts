@@ -12,7 +12,9 @@ import { isMultiplyAnnotation, renderAnnotations } from '../pdf/annotationRender
 import { normalizeAndCreateImageAsset } from '../pdf/imageUtils';
 import type { ImageAnnotation, PdfRect } from '../types/annotations';
 import type { DocumentIdentity } from '../types/documentSession';
-import { copyImageToClipboard } from './clipboardCommands';
+import { copyImageToClipboard, rememberSystemCopy } from './clipboardCommands';
+import { writeSystemClipboardImage } from '../platform/systemClipboard';
+import type { Annotation } from '../types/annotations';
 import { isTabletMode } from '../platform/touchMode';
 import { nanoid } from '../utils/nanoid';
 import { errorMessage, notifyUser } from '../utils/notify';
@@ -60,40 +62,67 @@ export async function renderSnapshot(identity: DocumentIdentity, pageIndex: numb
   return canvas;
 }
 
-async function writeClipboardBestEffort(blob: Blob): Promise<void> {
-  try {
-    const api = window.electronAPI;
-    if (api?.writeClipboardImage) {
-      await api.writeClipboardImage(await blob.arrayBuffer());
-      return;
-    }
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-    }
-  } catch {
-    // iPadOS WKWebView may block async system clipboard writes; in-app clipboard still succeeds.
-  }
-}
-
 /** Copy `rect` (PDF space) of a page to both the in-app and system clipboard. */
 export async function copySnapshot(identity: DocumentIdentity, pageIndex: number, rect: PdfRect, rotation = 0): Promise<boolean> {
   try {
     const canvas = await renderSnapshot(identity, pageIndex, rect, rotation);
+    const pixels = { width: canvas.width, height: canvas.height };
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     canvas.width = canvas.height = 0;
     if (!blob) throw new Error('Could not make the image.');
     const buf = await blob.arrayBuffer();
     copyImageToClipboard(buf, 'image/png', { width: rect.width, height: rect.height });
-    void writeClipboardBestEffort(blob);
+    const onSystem = await writeSystemClipboardImage(blob);
+    rememberSystemCopy(onSystem ? pixels : null);
     notifyUser(
       'success',
       isTabletMode()
-        ? 'Snapshot copied — tap empty space with Select or Lasso to paste.'
+        ? 'Screenshot copied. Long-press the page with a finger and tap Paste, or paste it in any app.'
         : 'Snapshot copied. Paste it with ⌘V — here, in Notes, Word or anywhere.',
     );
     return true;
   } catch (error) {
     notifyUser('error', `The snapshot could not be copied: ${errorMessage(error)}`);
+    return false;
+  }
+}
+
+/**
+ * Share an area screenshot: the iPad share sheet (AirDrop, Messages, Photos…),
+ * the system share sheet where the browser has one, otherwise a PNG download.
+ */
+export async function shareSnapshot(identity: DocumentIdentity, pageIndex: number, rect: PdfRect, rotation = 0): Promise<boolean> {
+  try {
+    const canvas = await renderSnapshot(identity, pageIndex, rect, rotation);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    canvas.width = canvas.height = 0;
+    if (!blob) throw new Error('Could not make the image.');
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.');
+    const name = `MaliPDF ${stamp}.png`;
+    const api = window.electronAPI;
+    if (api?.shareImage) {
+      await api.shareImage(name, await blob.arrayBuffer());
+      return true;
+    }
+    const file = new File([blob], name, { type: 'image/png' });
+    if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+      } catch (error) {
+        if ((error as Error)?.name !== 'AbortError') throw error;
+      }
+      return true;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    notifyUser('success', 'Screenshot saved to Downloads.');
+    return true;
+  } catch (error) {
+    notifyUser('error', `The screenshot could not be shared: ${errorMessage(error)}`);
     return false;
   }
 }
@@ -133,5 +162,41 @@ export async function insertSnapshotAsImage(identity: DocumentIdentity, pageInde
   } catch (error) {
     notifyUser('error', `The snapshot could not be inserted: ${errorMessage(error)}`);
     return false;
+  }
+}
+
+/**
+ * Puts a picture of copied annotations on the system clipboard (transparent
+ * background, ≈216 dpi), so Copy in MaliPDF also pastes into Notes, Mail or
+ * the Mac. Inside MaliPDF the exact annotations are pasted instead.
+ */
+export async function copyAnnotationsPictureToSystem(identity: DocumentIdentity, pageIndex: number, annotations: Annotation[], rect: PdfRect): Promise<void> {
+  try {
+    const proxy = getDocumentProxy(identity);
+    if (!proxy || annotations.length === 0) return;
+    const page = await proxy.getPage(pageIndex + 1);
+    const unit = pdfRectToScreenBounds(rect, createPageTransform(page, { scale: 1, displayRotation: 0 }));
+    const scale = Math.min(SNAPSHOT_SCALE, MAX_SIDE / Math.max(unit.width, unit.height, 1));
+    const transform = createPageTransform(page, { scale, displayRotation: 0 });
+    const region = pdfRectToScreenBounds(rect, transform);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(region.width));
+    canvas.height = Math.max(1, Math.round(region.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const visible = annotations.filter((a) => !a.hidden);
+    ctx.translate(-region.x, -region.y);
+    renderAnnotations(ctx, [
+      ...visible.filter((a) => a.type === 'image'),
+      ...visible.filter(isMultiplyAnnotation),
+      ...visible.filter((a) => a.type !== 'image' && !isMultiplyAnnotation(a)),
+    ], transform, 1, identity);
+    const pixels = { width: canvas.width, height: canvas.height };
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    canvas.width = canvas.height = 0;
+    if (!blob) return;
+    if (await writeSystemClipboardImage(blob)) rememberSystemCopy(pixels);
+  } catch {
+    // The in-app copy still works.
   }
 }

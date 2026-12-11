@@ -56,6 +56,13 @@ const adapters: Partial<Record<Exclude<SyncProviderId, 'local'>, SyncAdapter>> =
 let activeSyncPromise: Promise<boolean> | null = null;
 let resyncRequested = false;
 const lastWrittenSignatureByDevice = new Map<string, string>();
+/** Content fingerprints of local cloud documents, valid while path, size and mtime are unchanged. */
+const fingerprintCache = new Map<string, { filePath: string; updatedAt: number; sizeBytes: number; byteLength: number; hash: string }>();
+
+/** Test helper. */
+export function clearSyncFingerprintCache(): void {
+  fingerprintCache.clear();
+}
 
 /**
  * Hot-reloads any open, unedited tab in `useDocumentStore` when Cloud Sync
@@ -171,10 +178,29 @@ async function runSingleSyncPass(): Promise<boolean> {
     // Build cloud sync records with live content fingerprints
     const localCloudRecords: SyncItemRecord[] = [];
     const localBytesById = new Map<string, Uint8Array>();
+    const snapshotByIdForRead = new Set(cloudItemsSource.filter((i) => !i.trashedAt).map((i) => i.id));
 
     for (const item of cloudItemsSource) {
-      const bytes = item.trashedAt ? null : await freshLib.readDocumentBytes(item.id).catch(() => null);
-      if (bytes) localBytesById.set(item.id, bytes);
+      // Reading and hashing every PDF on every sync (every few seconds while
+      // the app is open) kept the tablet busy: reuse the fingerprint while
+      // the file is unchanged (same path, size and modification time).
+      let contentHash: string | undefined;
+      let sizeBytes = item.sizeBytes;
+      if (!item.trashedAt) {
+        const cached = fingerprintCache.get(item.id);
+        if (cached && cached.filePath === item.filePath && cached.updatedAt === item.updatedAt && cached.sizeBytes === item.sizeBytes) {
+          contentHash = cached.hash;
+          sizeBytes = cached.byteLength;
+        } else {
+          const bytes = await freshLib.readDocumentBytes(item.id).catch(() => null);
+          if (bytes) {
+            localBytesById.set(item.id, bytes);
+            contentHash = fingerprintPdfBytes(bytes);
+            sizeBytes = bytes.byteLength;
+            fingerprintCache.set(item.id, { filePath: item.filePath, updatedAt: item.updatedAt, sizeBytes: item.sizeBytes, byteLength: bytes.byteLength, hash: contentHash });
+          }
+        }
+      }
       localCloudRecords.push({
         id: item.id,
         title: item.title,
@@ -184,8 +210,8 @@ async function runSingleSyncPass(): Promise<boolean> {
         coverTheme: item.coverTheme,
         favorite: item.favorite,
         pageCount: item.pageCount,
-        sizeBytes: bytes ? bytes.byteLength : item.sizeBytes,
-        contentHash: bytes ? fingerprintPdfBytes(bytes) : undefined,
+        sizeBytes,
+        contentHash,
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
         lastOpenedAt: item.lastOpenedAt,
@@ -209,6 +235,15 @@ async function runSingleSyncPass(): Promise<boolean> {
       remoteFiles,
       lastSyncedAt: useSyncStore.getState().lastSyncedAt,
     });
+
+    // Bytes are read only for the documents that are actually uploaded.
+    for (const item of plan.toUpload) {
+      const id = item.sourceLocalId ?? item.id;
+      if (localBytesById.has(id) || !snapshotByIdForRead.has(id)) continue;
+      const bytes = await freshLib.readDocumentBytes(id).catch(() => null);
+      if (bytes) localBytesById.set(id, bytes);
+      else fingerprintCache.delete(id);
+    }
 
     // Never download a winner over local edits we could not read and save.
     for (const item of plan.toUpload) {

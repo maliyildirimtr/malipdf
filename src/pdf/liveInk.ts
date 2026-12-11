@@ -42,7 +42,11 @@ export interface LiveInkStyle {
   /** The pen's pressure option (used only when the input has real pressure). */
   pressure: boolean;
   stabilizer?: InkStabilizer;
+  /** Nib style of the pen (fountain / pencil / marker); absent = ballpoint. */
+  nib?: NibStyle;
 }
+
+export type NibStyle = 'fountain' | 'pencil' | 'marker';
 
 export interface LiveInkFrame {
   /** 'fill' → fill the commands; 'stroke' → stroke them with style.width, round caps/joins. */
@@ -55,7 +59,7 @@ export interface LiveInkFrame {
   wet: PathCommand[];
 }
 
-type GeometryKind = 'pressure' | 'uniform' | 'center' | 'highlight';
+type GeometryKind = 'pressure' | 'uniform' | 'center' | 'highlight' | 'nib' | 'nibFlat';
 
 // ─── Streaming stages (each mirrors a loop in inkGeometry.ts) ────────────────
 
@@ -65,10 +69,10 @@ class SmoothSampler {
   private a: InputPoint | null = null;
   private b: InputPoint | null = null;
   private from: InputPoint | null = null;
-  constructor(private readonly smooth: boolean) {}
+  constructor(private readonly smooth: boolean, private readonly step = 1.2) {}
 
   clone(): SmoothSampler {
-    const c = new SmoothSampler(this.smooth);
+    const c = new SmoothSampler(this.smooth, this.step);
     c.count = this.count; c.a = this.a; c.b = this.b; c.from = this.from;
     return c;
   }
@@ -98,7 +102,7 @@ class SmoothSampler {
       const turnAngle = Math.acos(cosA);
       angleSteps = Math.ceil(turnAngle / 0.16);
     }
-    const lenSteps = Math.ceil(length / 1.2);
+    const lenSteps = Math.ceil(length / this.step);
     const steps = Math.max(1, Math.min(18, Math.max(lenSteps, angleSteps)));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
@@ -150,10 +154,12 @@ class CapsuleStream {
     private readonly constantR: number,
     private readonly baseWidth: number,
     private readonly roundEndCaps: boolean,
+    /** Nib pens: the radius comes from this model instead (see NibRadius). */
+    private readonly nib: NibRadius | null = null,
   ) {}
 
   clone(): CapsuleStream {
-    const c = new CapsuleStream(this.pressure, this.constantR, this.baseWidth, this.roundEndCaps);
+    const c = new CapsuleStream(this.pressure, this.constantR, this.baseWidth, this.roundEndCaps, this.nib?.clone() ?? null);
     c.prevRaw = this.prevRaw; c.r = this.r; c.started = this.started; c.pending = this.pending;
     c.kept = this.kept; c.last = this.last; c.lastR = this.lastR; c.prevKept = this.prevKept; c.prevKeptR = this.prevKeptR;
     return c;
@@ -164,7 +170,9 @@ class CapsuleStream {
     this.prevRaw = p;
     if (prevRaw && !(Math.hypot(p.x - prevRaw.x, p.y - prevRaw.y) > 1e-6)) return;
     let radius: number;
-    if (this.pressure) {
+    if (this.nib) {
+      radius = this.nib.radius(p);
+    } else if (this.pressure) {
       if (!this.started) this.r = pressureWidth(this.baseWidth, p.pressure) / 2;
       this.r = this.r * 0.6 + (pressureWidth(this.baseWidth, p.pressure) / 2) * 0.4;
       radius = Math.max(this.r, this.baseWidth * 0.05);
@@ -280,6 +288,95 @@ class CenterlineStream {
   }
 }
 
+/**
+ * Nib pens, stage 1 (before smoothing): turns pressure, speed and tilt into a
+ * width factor, carried in the `pressure` field. Smoothing is by distance, not
+ * by sample count, so a dense live stroke and the simplified saved stroke get
+ * the same widths; speed is measured in line widths per ms, so the result does
+ * not depend on zoom (screen px live, PDF points when saved).
+ */
+class NibInput {
+  private prev: InputPoint | null = null;
+  private pressure = 0.5;
+  private speed = 0;
+  constructor(private readonly nib: NibStyle, private readonly width: number, private readonly usePressure: boolean) {}
+
+  clone(): NibInput {
+    const c = new NibInput(this.nib, this.width, this.usePressure);
+    c.prev = this.prev; c.pressure = this.pressure; c.speed = this.speed;
+    return c;
+  }
+
+  map(p: InputPoint): InputPoint {
+    const raw = this.usePressure && Number.isFinite(p.pressure) ? Math.max(0, Math.min(1, p.pressure)) : 0.5;
+    const prev = this.prev;
+    if (!prev) {
+      this.pressure = raw;
+    } else {
+      const ds = Math.hypot(p.x - prev.x, p.y - prev.y);
+      const k = 1 - Math.exp(-ds / Math.max(1e-6, this.width * 0.9));
+      this.pressure += (raw - this.pressure) * k;
+      const dt = p.timestamp - prev.timestamp;
+      if (dt > 0 && dt < 200) {
+        const v = ds / dt / Math.max(1e-6, this.width);
+        this.speed += (v - this.speed) * (1 - Math.exp(-ds / Math.max(1e-6, this.width * 2)));
+      }
+    }
+    this.prev = p;
+    const tilt = Number.isFinite(p.tilt) ? Math.max(0, Math.min(1, p.tilt!)) : 0;
+    const pr = this.pressure;
+    let factor: number;
+    if (this.nib === 'fountain') {
+      // Firmer = wider; a little thinner when fast (never fatter at slow turns than 10%).
+      const speedFactor = Math.max(0.72, Math.min(1.1, 1.1 - this.speed * 0.9));
+      factor = (0.4 + 1.2 * pr) * speedFactor * (1 + tilt * 0.5);
+    } else if (this.nib === 'pencil') {
+      factor = (0.55 + 0.7 * pr) * (1 + tilt * 2.2);
+    } else {
+      factor = 1 + tilt * 1.2;
+    }
+    return { x: p.x, y: p.y, pressure: factor, timestamp: p.timestamp };
+  }
+}
+
+/** Largest change of the radius per unit of length: keeps every capsule joint smooth (no beads). */
+const NIB_MAX_SLOPE = 0.22;
+
+/**
+ * Nib pens, stage 2 (after smoothing): radius of each sample. The fountain
+ * pen starts with a short taper; the radius may only change slowly along the
+ * line, so a pressure spike or a slow turn can never leave a blob or a bead.
+ */
+class NibRadius {
+  private last: XY | null = null;
+  private along = 0;
+  private r = 0;
+  constructor(private readonly nib: NibStyle, private readonly width: number) {}
+
+  clone(): NibRadius {
+    const c = new NibRadius(this.nib, this.width);
+    c.last = this.last; c.along = this.along; c.r = this.r;
+    return c;
+  }
+
+  radius(p: InputPoint): number {
+    const half = this.width / 2;
+    const ds = this.last ? Math.hypot(p.x - this.last.x, p.y - this.last.y) : 0;
+    this.along += ds;
+    this.last = p;
+    const factor = Number.isFinite(p.pressure) ? p.pressure : 1;
+    let target = half * factor;
+    if (this.nib === 'fountain') target *= Math.min(1, 0.4 + 0.6 * this.along / Math.max(1e-6, this.width * 2.5));
+    target = Math.max(target, this.width * 0.06);
+    if (ds === 0 && this.r === 0) this.r = target;
+    else {
+      const step = NIB_MAX_SLOPE * ds;
+      this.r = Math.max(this.r - step, Math.min(this.r + step, target));
+    }
+    return this.r;
+  }
+}
+
 function pushCircle(out: PathCommand[], p: XY, r: number) {
   for (const c of circlePath(p.x, p.y, r)) out.push(c);
 }
@@ -290,10 +387,20 @@ class Pipeline {
     private readonly sampler: SmoothSampler | null,
     private readonly capsule: CapsuleStream | null,
     private readonly center: CenterlineStream | null,
+    private readonly nibInput: NibInput | null = null,
   ) {}
 
   static create(kind: GeometryKind, style: LiveInkStyle): Pipeline {
     if (kind === 'center') return new Pipeline(null, null, new CenterlineStream(style.smooth));
+    if (kind === 'nib' || kind === 'nibFlat') {
+      const nib = style.nib ?? 'marker';
+      return new Pipeline(
+        new SmoothSampler(style.smooth, Math.max(1e-3, style.width * 0.28)),
+        new CapsuleStream(false, 0, style.width, true, new NibRadius(nib, style.width)),
+        null,
+        new NibInput(nib, style.width, kind === 'nib'),
+      );
+    }
     if (kind === 'highlight') {
       return new Pipeline(new SmoothSampler(true), new CapsuleStream(false, Math.max(0.25, style.width / 2), style.width, false), null);
     }
@@ -304,11 +411,12 @@ class Pipeline {
   }
 
   clone(): Pipeline {
-    return new Pipeline(this.sampler?.clone() ?? null, this.capsule?.clone() ?? null, this.center?.clone() ?? null);
+    return new Pipeline(this.sampler?.clone() ?? null, this.capsule?.clone() ?? null, this.center?.clone() ?? null, this.nibInput?.clone() ?? null);
   }
 
   push(q: InputPoint, out: PathCommand[]): void {
     if (this.center) { this.center.push(q, out); return; }
+    if (this.nibInput) q = this.nibInput.map(q);
     this.sampler!.push(q, (s) => this.capsule!.push(s, out));
   }
 
@@ -347,6 +455,7 @@ export class LiveInkBuilder {
 
     let kind: GeometryKind;
     if (style.kind === 'highlighter') kind = 'highlight';
+    else if (style.nib) kind = style.pressure && hasRealPressure(points) ? 'nib' : 'nibFlat';
     else if (style.pressure && hasRealPressure(points)) kind = 'pressure';
     else kind = style.width >= UNIFORM_FILL_MIN_WIDTH ? 'uniform' : 'center';
     const mode = kind === 'center' ? 'stroke' : 'fill';
@@ -361,7 +470,7 @@ export class LiveInkBuilder {
     const dry: PathCommand[] = [];
     const wet: PathCommand[] = [];
     if (total === 0 || (style.kind === 'highlighter' && total < 2)) return { mode, reset, dry, wet };
-    if (style.kind === 'pen' && total === 1) {
+    if (style.kind === 'pen' && !style.nib && total === 1) {
       // penShape: a single point is a dot of the nominal width.
       const p = points[0] ?? predicted[0];
       return { mode: 'fill', reset, dry, wet: circlePath(p.x, p.y, style.width / 2) };
@@ -494,4 +603,19 @@ export function isDesynchronized(ctx: CanvasRenderingContext2D): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whole-stroke outline of a nib pen (fountain / pencil / marker). It runs the
+ * very pipeline the live stroke uses, so what you see while writing is what
+ * stays on the page. Works in any uniform scale (PDF points or screen px).
+ */
+export function nibShape(points: readonly InputPoint[], width: number, smooth: boolean, usePressure: boolean, nib: NibStyle): PathCommand[] {
+  if (points.length === 0) return [];
+  const kind: GeometryKind = usePressure && hasRealPressure(points) ? 'nib' : 'nibFlat';
+  const pipeline = Pipeline.create(kind, { kind: 'pen', width, smooth, pressure: usePressure, nib });
+  const out: PathCommand[] = [];
+  for (const p of points) pipeline.push(p, out);
+  pipeline.finish(out);
+  return out;
 }

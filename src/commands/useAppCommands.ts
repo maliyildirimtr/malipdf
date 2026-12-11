@@ -49,6 +49,7 @@ import {
   captureScreenToImage,
   captureRegionToImage,
   insertImageFromBytes,
+  insertTextFromClipboard,
 } from './imageCommands';
 
 export const DOCUMENT_VIEW_COMMAND_EVENT = 'malipdf:document-view-command';
@@ -649,6 +650,14 @@ export function useAppCommands({ onExport }: UseAppCommandsOptions): AppCommandC
             }
           }
         }
+      }
+
+      // Plain text from another app or the Mac: a text box (never our marker).
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      if (text.trim() && !text.startsWith('MaliPDF-annotations:')) {
+        event.preventDefault();
+        if (insertTextFromClipboard(text)) useUIStore.getState().setActiveTool('select');
+        return;
       }
 
       if (window.electronAPI?.readClipboardImage) {

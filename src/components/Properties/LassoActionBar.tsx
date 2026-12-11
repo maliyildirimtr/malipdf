@@ -36,6 +36,7 @@ import {
   styleSelection,
 } from '../../commands/clipboardCommands';
 import { notifyUser } from '../../utils/notify';
+import { isTabletMode } from '../../platform/touchMode';
 import { ImageEditorModal } from './ImageEditorModal';
 import styles from './LassoActionBar.module.css';
 
@@ -169,19 +170,40 @@ export function LassoActionBar({
     deleteSelection();
   };
 
+  /** The selection's area (PDF space) with a small margin. */
+  const selectionRect = () => {
+    const groupBounds = getGroupBounds(annotations);
+    if (!groupBounds) return null;
+    const padPdf = Math.min(12, Math.max(4, 10 / Math.max(transform.scale, 0.5)));
+    return {
+      x: Math.max(transform.cropBox.xMin, groupBounds.x - padPdf),
+      y: Math.max(transform.cropBox.yMin, groupBounds.y - padPdf),
+      width: Math.min(transform.cropBox.width, groupBounds.width + padPdf * 2),
+      height: Math.min(transform.cropBox.height, groupBounds.height + padPdf * 2),
+    };
+  };
+
+  /** Also put a picture of the selection on the system clipboard (other apps, the Mac). */
+  const copyPictureToSystem = (copied: typeof annotations) => {
+    const rect = selectionRect();
+    if (!rect) return;
+    void import('../../commands/snapshotCommands').then((m) => m.copyAnnotationsPictureToSystem(identity, pageIndex, copied, rect));
+  };
+
   const handleCopy = () => {
-    const marker = copySelection();
-    if (marker) {
-      void navigator.clipboard?.writeText?.(marker).catch(() => {});
-      notifyUser('success', 'Copied selection');
+    const copied = annotations;
+    if (copySelection()) {
+      copyPictureToSystem(copied);
+      notifyUser('success', isTabletMode() ? 'Copied. Long-press the page with a finger and tap Paste.' : 'Copied selection');
     }
   };
 
   const handleCut = () => {
-    const marker = cutSelection();
-    if (marker) {
-      void navigator.clipboard?.writeText?.(marker).catch(() => {});
-      notifyUser('info', 'Cut selection — tap Paste on any page');
+    const copied = annotations;
+    const rect = selectionRect();
+    if (cutSelection()) {
+      if (rect) void import('../../commands/snapshotCommands').then((m) => m.copyAnnotationsPictureToSystem(identity, pageIndex, copied, rect));
+      notifyUser('info', isTabletMode() ? 'Cut. Long-press any page with a finger and tap Paste.' : 'Cut selection');
     }
   };
 
@@ -190,15 +212,8 @@ export function LassoActionBar({
   };
 
   const handleCaptureImage = async () => {
-    const groupBounds = getGroupBounds(annotations);
-    if (!groupBounds) return;
-    const padPdf = Math.min(12, Math.max(4, 10 / Math.max(transform.scale, 0.5)));
-    const rect = {
-      x: Math.max(transform.cropBox.xMin, groupBounds.x - padPdf),
-      y: Math.max(transform.cropBox.yMin, groupBounds.y - padPdf),
-      width: Math.min(transform.cropBox.width, groupBounds.width + padPdf * 2),
-      height: Math.min(transform.cropBox.height, groupBounds.height + padPdf * 2),
-    };
+    const rect = selectionRect();
+    if (!rect) return;
     const { copySnapshot } = await import('../../commands/snapshotCommands');
     await copySnapshot(identity, pageIndex, rect, transform.displayRotation);
   };

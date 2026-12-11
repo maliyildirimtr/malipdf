@@ -7,8 +7,9 @@ import { useUIStore, type PageTheme } from '../../store/uiStore';
 import { APP_COMMANDS, TOOL_SHORTCUTS } from '../../commands/commandRegistry';
 import { MEASURE_UNITS } from '../../pdf/measure';
 import { LANGUAGES, type Language } from '../../../electron/i18n';
-import { isIphoneDevice } from '../../platform/native';
-import type { MeasureUnit, PenOptions, Theme } from '../../types/annotations';
+import { isIpadApp, isIphoneDevice } from '../../platform/native';
+import { PEN_STYLES } from '../../pdf/penStyles';
+import type { MeasureUnit, PenOptions, PenStyle, Theme } from '../../types/annotations';
 import { SyncSettingsSection } from './SyncSettingsSection';
 import styles from './SettingsDialog.module.css';
 
@@ -121,15 +122,9 @@ export function SettingsDialog() {
                   <Segmented<'on' | 'off'> label="PDF editing tools" value={ui.iphoneEditMode ? 'on' : 'off'} onChange={(v) => ui.setIphoneEditMode(v === 'on')}
                     options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]} />
                 </Row>
-              ) : (
+              ) : !isIpadApp() && (
                 <Row label="Tablet mode" hint="For touch screens: bigger buttons; a finger scrolls and pinch-zooms.">
                   <Segmented<'on' | 'off'> label="Tablet mode" value={ui.tabletMode ? 'on' : 'off'} onChange={(v) => ui.setTabletMode(v === 'on')}
-                    options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]} />
-                </Row>
-              )}
-              {ui.tabletMode && !isIphoneDevice() && (
-                <Row label="Draw with the pen only" hint="A finger scrolls and zooms; only the pen (and the mouse) draws.">
-                  <Segmented<'on' | 'off'> label="Draw with the pen only" value={ui.pencilOnly ? 'on' : 'off'} onChange={(v) => ui.setPencilOnly(v === 'on')}
                     options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]} />
                 </Row>
               )}
@@ -147,7 +142,20 @@ export function SettingsDialog() {
 
           {tab === 'pen' && (
             <section>
+              {ui.tabletMode && !isIphoneDevice() && (
+                <>
+                  <h3>Apple Pencil &amp; finger</h3>
+                  <Row label="Draw with the pen only" hint="A finger scrolls and zooms, and a long press opens Paste and Screenshot. Only the pen (and the mouse) draws.">
+                    <Toggle label="Draw with the pen only" checked={ui.pencilOnly} onChange={(v) => ui.setPencilOnly(v)} />
+                  </Row>
+                </>
+              )}
               <h3>Pen</h3>
+              <Row label="Pen type" hint="Fountain pen gets thinner on fast strokes; pencil gets wider when tilted.">
+                <select className={styles.select} value={t.pen.penStyle ?? 'ballpoint'} aria-label="Pen type" onChange={(e) => pen({ penStyle: e.target.value as PenStyle })}>
+                  {PEN_STYLES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                </select>
+              </Row>
               <Row label="Colour"><Color label="Pen colour" value={t.pen.color} onChange={(color) => pen({ color })} /></Row>
               <Row label="Width"><Num label="Pen width" value={t.pen.width} min={0.5} max={20} step={0.5} unit="pt" onChange={(width) => pen({ width })} /></Row>
               <Row label="Pressure" hint="Line width follows Apple Pencil / stylus pressure.">
@@ -178,8 +186,12 @@ export function SettingsDialog() {
               <Row label="Return to Previous Tool" hint="Switch back to the previous tool automatically after erasing.">
                 <Toggle label="Return to Previous Tool" checked={t.eraser.returnToPreviousTool ?? false} onChange={(returnToPreviousTool) => ui.updateEraserOptions({ returnToPreviousTool })} />
               </Row>
-              <Row label="Scribble to Erase" hint="Also available when writing with the pen.">
-                <Toggle label="Scribble to Erase" checked={t.pen.scribbleToErase !== false} onChange={(scribbleToErase) => pen({ scribbleToErase })} />
+              <h3>Sounds</h3>
+              <Row label="Play Writing Sound" hint="Sounds like writing on paper">
+                <Toggle label="Play Writing Sound" checked={ui.writingSoundEnabled} onChange={ui.setWritingSoundEnabled} />
+              </Row>
+              <Row label="Play Sound Effects" hint="Subtle sounds for shape snap and eraser">
+                <Toggle label="Play Sound Effects" checked={ui.soundEffectsEnabled} onChange={ui.setSoundEffectsEnabled} />
               </Row>
             </section>
           )}
@@ -227,6 +239,13 @@ export function SettingsDialog() {
               <dl className={styles.keys}>
                 {TOOL_SHORTCUTS.map((s) => (<React.Fragment key={s.key}><dt>{s.label}</dt><dd><kbd>{s.key}</kbd></dd></React.Fragment>))}
                 <dt>Hand (hold)</dt><dd><kbd>Space</kbd></dd>
+              </dl>
+              <h3>Editing</h3>
+              <dl className={styles.keys}>
+                <dt>Copy</dt><dd><kbd>⌘C</kbd></dd>
+                <dt>Cut</dt><dd><kbd>⌘X</kbd></dd>
+                <dt>Paste (also text and pictures from other apps)</dt><dd><kbd>⌘V</kbd></dd>
+                <dt>Paste menu on iPad</dt><dd><kbd>Long-press with a finger</kbd></dd>
               </dl>
               <h3>Commands</h3>
               <dl className={styles.keys}>

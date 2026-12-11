@@ -1,7 +1,7 @@
 {
   "name": "malipedefe",
   "productName": "MaliPDF",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "Professional PDF Annotation and Document Workspace",
   "main": "dist-electron/main.js",
   "scripts": {

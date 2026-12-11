@@ -826,39 +826,6 @@ export function TabletLibrary() {
           </div>
 
           <div className={styles.sidebarFooter}>
-            {/* CollaNote-style Device <-> Cloud Storage Switcher Pill */}
-            <div className={styles.scopeSwitchPill} role="tablist" aria-label="Storage location">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={storageScope === 'local'}
-                aria-label="This Device"
-                title="This Device"
-                className={`${styles.scopeSwitchBtn} ${storageScope === 'local' ? styles.scopeSwitchBtnActive : ''}`}
-                onClick={() => {
-                  setStorageScope('local');
-                  setDrawerOpen(false);
-                }}
-              >
-                <DeviceIcon size={17} />
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={storageScope === 'cloud'}
-                aria-label="Cloud Storage"
-                title={syncProvider !== 'local' ? cloudProviderLabel : 'Cloud Storage'}
-                className={`${styles.scopeSwitchBtn} ${storageScope === 'cloud' ? styles.scopeSwitchBtnCloudActive : ''}`}
-                onClick={handleSelectCloudScope}
-              >
-                {syncStatus === 'syncing' ? (
-                  <RefreshCw size={17} className="animate-spin" />
-                ) : (
-                  <Cloud size={18} />
-                )}
-              </button>
-            </div>
-
             {isTabletUI && !isIpadApp() && (
               <button
                 type="button"
@@ -977,7 +944,7 @@ export function TabletLibrary() {
                   title="New Folder"
                   onClick={openNewFolderModal}
                 >
-                  <Plus size={20} />
+                  <FolderPlus size={19} />
                 </button>
               )}
             </div>

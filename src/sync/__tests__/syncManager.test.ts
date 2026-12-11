@@ -53,7 +53,7 @@ vi.mock('../../platform/ipadLibrary', async (importOriginal) => {
   };
 });
 
-import { switchSyncProvider, syncNow } from '../syncManager';
+import { clearSyncFingerprintCache, switchSyncProvider, syncNow } from '../syncManager';
 import { fingerprintPdfBytes } from '../syncTypes';
 import { useLibraryStore } from '../../store/libraryStore';
 import { useSyncStore } from '../../store/syncStore';
@@ -96,6 +96,7 @@ beforeEach(() => {
   h.remote.onList = null;
   h.remote.writes = [];
   h.localFiles.clear();
+  clearSyncFingerprintCache();
   useSyncStore.setState({ provider: 'folder', status: 'idle', lastError: null, lastSyncedAt: null, autoSync: false, tombstones: [] });
   useLibraryStore.setState({ initialized: true, folders: [], items: [] });
 });
@@ -105,6 +106,29 @@ afterEach(() => {
 });
 
 describe('syncManager data-safety', () => {
+  it('does not read unchanged local PDFs again on the next sync, but does after a save', async () => {
+    h.localFiles.set('Cloud/A.pdf', enc('aaaaaaaaaa'));
+    useLibraryStore.setState({ items: [cloudDoc('a', 'A.pdf', 100)] });
+    const reads: string[] = [];
+    const lib = useLibraryStore.getState();
+    const realRead = lib.readDocumentBytes;
+    useLibraryStore.setState({ readDocumentBytes: async (id: string) => { reads.push(id); return realRead(id); } } as never);
+
+    expect(await syncNow()).toBe(true);
+    expect(dec(h.remote.files.get('A.pdf'))).toBe('aaaaaaaaaa');
+    reads.length = 0;
+
+    expect(await syncNow()).toBe(true);
+    expect(reads).toEqual([]);
+
+    // A save changes the file and its modification time: it is read and uploaded.
+    h.localFiles.set('Cloud/A.pdf', enc('bbbbbbbbbb'));
+    useLibraryStore.setState((st) => ({ items: st.items.map((i) => ({ ...i, updatedAt: Date.now() + 1000 })) }));
+    expect(await syncNow()).toBe(true);
+    expect(reads).toContain('a');
+    expect(dec(h.remote.files.get('A.pdf'))).toBe('bbbbbbbbbb');
+  });
+
   it('remote-wins conflict: local edits survive as an uploaded and local conflict copy', async () => {
     const localBytes = enc('LOCAL EDITS');
     const remoteBytes = enc('REMOTE EDITS!!');

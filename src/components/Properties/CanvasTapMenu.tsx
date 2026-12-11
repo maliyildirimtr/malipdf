@@ -5,7 +5,7 @@
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
-import { Camera, ClipboardPaste, ImagePlus, Type, X } from 'lucide-react';
+import { Camera, ClipboardPaste, ImagePlus, Share, Type, X } from 'lucide-react';
 import styles from './LassoActionBar.module.css';
 
 interface CanvasTapMenuProps {
@@ -116,6 +116,7 @@ interface RegionCaptureBarProps {
   canvasRef: React.RefObject<HTMLElement>;
   onCopyScreenshot: () => void;
   onInsertAsImage: () => void;
+  onShare: () => void;
   onCancel: () => void;
 }
 
@@ -124,6 +125,7 @@ export function RegionCaptureBar({
   canvasRef,
   onCopyScreenshot,
   onInsertAsImage,
+  onShare,
   onCancel,
 }: RegionCaptureBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
@@ -192,6 +194,10 @@ export function RegionCaptureBar({
         <button type="button" className={styles.actionBtn} onClick={onInsertAsImage}>
           <ImagePlus size={15} />
           <span>Insert as Image</span>
+        </button>
+        <button type="button" className={styles.actionBtn} onClick={onShare}>
+          <Share size={15} />
+          <span>Share</span>
         </button>
         <button type="button" className={styles.actionBtn} aria-label="Cancel" onClick={onCancel}>
           <X size={15} />

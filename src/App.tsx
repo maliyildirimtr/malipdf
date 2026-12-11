@@ -206,11 +206,13 @@ export default function App() {
 
   const lastDocEditAtRef = useRef(0);
 
-  // Auto-save Library & Cloud documents when switching apps, locking screen, or
-  // after 20 seconds of writing inactivity so full PDF re-exports never freeze
-  // the iPad main thread between strokes!
+  // Save Library & Cloud documents (a full PDF export) when leaving the app or
+  // locking the screen, or after 3 minutes without writing. While the user is
+  // writing, the strokes are kept safe by the light recovery snapshot instead
+  // (autoSave.ts, a few seconds after each pause), as notes apps do, so the
+  // heavy export never lands between two strokes.
   useEffect(() => {
-    const IDLE_SAVE_DELAY_MS = 20_000;
+    const IDLE_SAVE_DELAY_MS = 180_000;
     const flush = () => { void autoSaveDirtyTabletDocuments({ force: true }); };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();

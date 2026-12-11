@@ -28,6 +28,7 @@ import {
   type PDFPage,
 } from 'pdf-lib';
 import type { Annotation, Bookmark } from '../types/annotations';
+import { deferredFlateStream } from './asyncDeflate';
 import { removeAppendedBookmarks, type OutlineChange } from './outlineWriter';
 import { removeMaliPdfNotes } from './noteExport';
 
@@ -137,7 +138,7 @@ export function writeEditableData(
     bookmarks,
     assets: assets.map(({ id, mimeType, width, height }) => ({ id, mimeType, width, height })),
   });
-  const data = context.register(context.flateStream(new TextEncoder().encode(json)));
+  const data = context.register(deferredFlateStream(context, new TextEncoder().encode(json)));
   // Picture bytes are already compressed; Flate would only cost time.
   const assetStreams = assets.map((asset) => context.register(context.stream(asset.data)));
 

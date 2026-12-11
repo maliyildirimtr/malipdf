@@ -15,7 +15,7 @@ vi.mock('../openDocumentBytes', () => ({
   }),
 }));
 
-import { removeRecoverySnapshot, resetAutoSaveState, runAutoSave } from '../autoSave';
+import { buildSnapshotMeta, removeRecoverySnapshot, resetAutoSaveState, runAutoSave, serializeSnapshotMeta, startAutoSave } from '../autoSave';
 import { restoreRecoveredDocument } from '../recoverDocument';
 
 function makeDoc(id: string, patch: Partial<DocumentState> = {}): DocumentState {
@@ -163,5 +163,38 @@ describe('auto save', () => {
     }
     await runAutoSave();
     expect(writes).toHaveLength(1);
+  });
+
+  it('writes the same snapshot JSON page by page', () => {
+    openDirty('D');
+    useAnnotationStore.getState().addAnnotation('D', line('a', 1));
+    useAnnotationStore.getState().addAnnotation('D', line('b', 0));
+    useAnnotationStore.getState().addAnnotation('D', line('c', 1));
+    const doc = useDocumentStore.getState().documents.get('D')!;
+    const meta = buildSnapshotMeta(doc, 123);
+    expect(JSON.parse(serializeSnapshotMeta('D', meta))).toEqual(JSON.parse(JSON.stringify(meta)));
+    // A change on one page is picked up (page lists are replaced, never mutated).
+    useAnnotationStore.getState().addAnnotation('D', line('d', 0));
+    const next = buildSnapshotMeta(doc, 124);
+    expect(JSON.parse(serializeSnapshotMeta('D', next)).annotations.map((a: Annotation) => a.id)).toEqual(['b', 'd', 'a', 'c']);
+  });
+
+  it('snapshots a few seconds after the user pauses, not while drawing', async () => {
+    vi.useFakeTimers();
+    try {
+      const stop = startAutoSave(60_000, 2_000);
+      openDirty('D');
+      useAnnotationStore.getState().addAnnotation('D', line('a', 0));
+      useDocumentStore.getState().updateDocument('D', { currentStateId: 's2' });
+      useUIStore.getState().setIsDrawing(true);
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(writes).toHaveLength(0);
+      useUIStore.getState().setIsDrawing(false);
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(writes).toHaveLength(1);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

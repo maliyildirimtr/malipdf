@@ -17,6 +17,7 @@ import { documentSessionStore } from '../store/documentSessionStore';
 import { documentIdentityKey } from '../types/documentSession';
 import type { ImageAnnotation } from '../types/annotations';
 import { errorMessage, notifyUser } from '../utils/notify';
+import { buildPastedTextAnnotation } from './clipboardCommands';
 import {
   createInsertTargetSnapshot,
   isInsertTargetValid,
@@ -87,6 +88,29 @@ export async function insertImageFromBytes(
     notifyUser('error', `Image could not be inserted: ${errorMessage(err)}`);
     return false;
   }
+}
+
+/** Paste text (⌘V from another app or the Mac) as a text box in the middle of what is on screen. */
+export function insertTextFromClipboard(text: string): boolean {
+  const target = createInsertTargetSnapshot();
+  if (!target) return false;
+  const session = documentSessionStore.getState().sessions.get(documentIdentityKey(target.identity));
+  const layout = session?.pages.get(target.pageIndex)?.layout;
+  const pageWidth = layout?.intrinsicWidth || 612;
+  const pageHeight = layout?.intrinsicHeight || 792;
+  const pageBox = { xMin: 0, yMin: 0, xMax: pageWidth, yMax: pageHeight, width: pageWidth, height: pageHeight };
+  const center = visiblePageCenter(target.pageIndex, pageWidth, pageHeight) ?? { x: pageWidth / 2, y: pageHeight / 2 };
+  const draft = buildPastedTextAnnotation(target.pageIndex, center, pageBox, text);
+  if (!draft) return false;
+  // Centre the box on the visible area.
+  const ann = buildPastedTextAnnotation(target.pageIndex, {
+    x: center.x - draft.bounds.width / 2,
+    y: center.y + draft.bounds.height / 2,
+  }, pageBox, text)!;
+  useAnnotationStore.getState().addAnnotation(target.identity.docId, ann);
+  useHistoryStore.getState().push(makeAddAction(target.identity.docId, ann));
+  useSelectionStore.getState().selectAnnotation(target.identity, target.pageIndex, ann.id);
+  return true;
 }
 
 /**

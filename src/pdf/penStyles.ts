@@ -2,7 +2,7 @@
  * Pen styles (pen nib types) and pen tilt.
  *
  * - ballpoint: the classic MaliPDF pen (inkGeometry.penShape, unchanged).
- * - fountain: pressure + speed (fast strokes are thinner), tapered ends.
+ * - fountain: pressure + speed (fast strokes are a little thinner), tapered start.
  * - calligraphy: a flat nib held at 40°: thick across, hairline along.
  * - pencil: thin and a little transparent; tilting the pen shades wider.
  * - marker: even, broad line; tilt widens it.
@@ -11,7 +11,8 @@
  * draw the same outline; the renderer maps the commands to the screen.
  */
 import type { InputPoint, PenStyle } from '../types/annotations';
-import { buildCapsuleOutline, circlePath, hasRealPressure, penShape, type InkShape, type PathCommand } from './inkGeometry';
+import { hasRealPressure, penShape, type InkShape, type PathCommand } from './inkGeometry';
+import { nibShape } from './liveInk';
 
 export const PEN_STYLES: { value: PenStyle; label: string }[] = [
   { value: 'ballpoint', label: 'Ballpoint' },
@@ -84,40 +85,6 @@ function samples(points: readonly InputPoint[], smooth: boolean): Sample[] {
   return out.filter((p, i, all) => i === 0 || Math.hypot(p.x - all[i - 1].x, p.y - all[i - 1].y) > 1e-6);
 }
 
-/** Half-width of the line at each sample, for the round-nib styles. */
-function radii(style: PenStyle, s: readonly Sample[], width: number, usePressure: boolean): number[] {
-  const pressure = usePressure && hasRealPressure(s);
-  const half = width / 2;
-  // Distance along the stroke, for tapering the ends.
-  const along: number[] = [0];
-  for (let i = 1; i < s.length; i++) along.push(along[i - 1] + Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y));
-  const total = along[along.length - 1] || 1;
-  const out: number[] = [];
-  let smoothed = 0;
-  for (let i = 0; i < s.length; i++) {
-    const p = s[i];
-    const pr = pressure ? (Number.isFinite(p.pressure) ? Math.max(0, Math.min(1, p.pressure)) : 0.5) : 0.5;
-    const tilt = Number.isFinite(p.tilt) ? Math.max(0, Math.min(1, p.tilt)) : 0;
-    let r: number;
-    if (style === 'fountain') {
-      const prev = s[Math.max(0, i - 1)];
-      const dt = Math.max(1, p.timestamp - prev.timestamp);
-      const speed = i === 0 ? 0 : Math.hypot(p.x - prev.x, p.y - prev.y) / dt; // pt per ms
-      const speedFactor = Math.max(0.5, Math.min(1.15, 1.15 - speed * 0.35));
-      const taperLength = Math.min(total * 0.18, width * 6);
-      const taper = Math.min(1, 0.3 + 0.7 * Math.min(along[i], total - along[i]) / Math.max(1e-6, taperLength));
-      r = half * (0.25 + pr * 1.5) * speedFactor * taper * (1 + tilt * 0.6);
-    } else if (style === 'pencil') {
-      r = half * (0.55 + pr * 0.7) * (1 + tilt * 2.2);
-    } else { // marker
-      r = half * (1 + tilt * 1.2);
-    }
-    smoothed = i === 0 ? r : smoothed * 0.55 + r * 0.45;
-    out.push(Math.max(smoothed, width * 0.04));
-  }
-  return out;
-}
-
 /** Calligraphy: the flat nib (in PDF space, y up) leans 40° like "/". */
 const NIB_ANGLE = (40 * Math.PI) / 180;
 
@@ -182,8 +149,8 @@ function calligraphyOutline(s: readonly Sample[], width: number, usePressure: bo
 export function styledPenShape(points: readonly InputPoint[], width: number, smooth: boolean, usePressure: boolean, style: PenStyle | undefined): InkShape {
   if (!style || style === 'ballpoint') return penShape(points, width, smooth, usePressure);
   if (points.length === 0) return { mode: 'fill', commands: [] };
-  const s = samples(points, smooth);
   if (style === 'calligraphy') {
+    const s = samples(points, smooth);
     if (s.length === 1) {
       const h = width * 0.85;
       const nib = { x: Math.cos(NIB_ANGLE) * h, y: Math.sin(NIB_ANGLE) * h };
@@ -196,9 +163,7 @@ export function styledPenShape(points: readonly InputPoint[], width: number, smo
     }
     return { mode: 'fill', commands: calligraphyOutline(s, width, usePressure) };
   }
-  const r = radii(style, s, width, usePressure);
-  if (s.length === 1) return { mode: 'fill', commands: circlePath(s[0].x, s[0].y, r[0]) };
-  return { mode: 'fill', commands: buildCapsuleOutline(s, r, true) };
+  return { mode: 'fill', commands: nibShape(points, width, smooth, usePressure, style) };
 }
 
 /** Map a shape's points (e.g. PDF → screen). */

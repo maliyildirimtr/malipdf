@@ -129,7 +129,7 @@ import type { TextEditAnnotation } from '../../types/annotations';
 import type { EditableLine } from '../../commands/textEditCommands';
 import { coverQuad, coverWidth } from '../../pdf/textEdit';
 import { FONTS_LOADED_EVENT } from '../../pdf/screenFonts';
-import { pointerTilt } from '../../pdf/penStyles';
+import { penStyleOpacity, pointerTilt } from '../../pdf/penStyles';
 import { PDF_TEXT_CSS, autoSizeTextBox, canvasMeasure, cssFont, LINE_HEIGHT, MAX_AUTO_TEXT_WIDTH, TEXT_PADDING } from '../../pdf/textLayout';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -267,6 +267,23 @@ function shapeFromInk(stroke: Extract<Annotation, { type: 'stroke' }>): Annotati
 
 /** Pen held still this long (while drawing) turns the stroke into a shape. */
 const HOLD_TO_SHAPE_MS = 420;
+/** A still finger held this long opens the Paste / Screenshot menu (like CalloNote / GoodNotes). */
+const LONG_PRESS_MENU_MS = 550;
+const LONG_PRESS_SLOP_PX = 10;
+
+/**
+ * The tool that was active before "Area Screenshot" was picked from the page
+ * menu (shared by all pages: the area may be dragged on another page). After
+ * the screenshot the user is put back where they were, e.g. on the pen.
+ */
+let toolBeforeSnapshot: string | null = null;
+function leaveSnapshotTool(fallback: 'lasso' | 'select') {
+  const ui = useUIStore.getState();
+  if (ui.activeTool !== 'snapshot') return;
+  const back = toolBeforeSnapshot;
+  toolBeforeSnapshot = null;
+  ui.setActiveTool((back ?? fallback) as Parameters<typeof ui.setActiveTool>[0]);
+}
 /** Moving more than this (screen px) restarts the hold timer. */
 const HOLD_TO_SHAPE_SLOP_PX = 10;
 
@@ -411,6 +428,13 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
   const penButtonSelectionRef = useRef(false);
   const fingerSelectionRef = useRef(false);
   const lastFingerTapRef = useRef<{ time: number; x: number; y: number; targetId: string } | null>(null);
+  /** A finger resting still on the page (Pencil-only mode) opens the Paste / Screenshot / Image / Text menu. */
+  const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout>; pointerId: number; detach: () => void } | null>(null);
+  useEffect(() => () => {
+    if (!longPressRef.current) return;
+    clearTimeout(longPressRef.current.timer);
+    longPressRef.current.detach();
+  }, []);
   const rulerSnapRef = useRef<{ edge: EdgeLine; offset: number } | null>(null);
   const replayRef = useRef<{ plan: ReplayItem[]; startedAt: number; painted: number; raf: number | null } | null>(null);
   const [replaying, setReplaying] = useState(false);
@@ -747,12 +771,18 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     const sameSurface = previous !== null && previous.transform === transform && previous.dpr === dpr
       && previous.width === canvas.width && previous.height === canvas.height && previous.region === surfaceRegion;
 
+    // An image (or other asset) finished loading after it was drawn as a
+    // placeholder: the list is the same, so force a full repaint.
+    const repaintAfterAssetLoad = () => {
+      lastLayerDraw.current = null;
+      redrawAnnotationLayer();
+    };
     const paint = (list: Annotation[]) => {
       if (highlightCtx) {
         renderAnnotations(highlightCtx, list.filter(isMultiplyAnnotation), transform, dpr, identity);
-        renderAnnotations(ctx, list.filter((a) => !isMultiplyAnnotation(a)), transform, dpr, identity, () => redrawAnnotationLayer());
+        renderAnnotations(ctx, list.filter((a) => !isMultiplyAnnotation(a)), transform, dpr, identity, repaintAfterAssetLoad);
       } else {
-        renderAnnotations(ctx, list, transform, dpr, identity, () => redrawAnnotationLayer());
+        renderAnnotations(ctx, list, transform, dpr, identity, repaintAfterAssetLoad);
       }
     };
 
@@ -775,6 +805,17 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
       paint(committedAnnotations.filter((a) => rectsOverlap(getCachedBounds(a), region)));
       for (const layer of layers) layer.restore();
       lastLayerDraw.current = { list: committedAnnotations, transform, dpr, overlay: false, width: canvas.width, height: canvas.height, region: surfaceRegion };
+      return;
+    }
+
+    if (!region && sameSurface && !previous!.overlay && !showOverlay
+      && committedAnnotations.length === previous!.list.length
+      && previous!.list.every((a, i) => committedAnnotations[i] === a)) {
+      // ── Nothing changed ──
+      // Every stroke used to repaint the whole page a second time: the
+      // pointer-up already painted it with the fast path below, then the
+      // store update re-ran this callback with the same list. On a full
+      // page that full repaint is what made writing stutter.
       return;
     }
 
@@ -874,11 +915,12 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     }
     if (tool === 'pen') {
       const o = toolOptions.pen;
-      // Nib styles are shaped in PDF space with whole-stroke tapers: full preview.
-      if (o.penStyle && o.penStyle !== 'ballpoint') return null;
+      // Calligraphy (a flat nib at a fixed angle on the page) keeps the full preview.
+      if (o.penStyle === 'calligraphy') return null;
+      const nib = o.penStyle && o.penStyle !== 'ballpoint' ? o.penStyle : undefined;
       return {
-        style: { kind: 'pen', width: o.width * scale, smooth: o.smooth, pressure: o.pressureSensitive, stabilizer: o.stabilizer },
-        color: o.color, opacity: o.opacity, blend: 'normal',
+        style: { kind: 'pen', width: o.width * scale, smooth: o.smooth, pressure: o.pressureSensitive, stabilizer: o.stabilizer, nib },
+        color: o.color, opacity: o.opacity * penStyleOpacity(o.penStyle), blend: 'normal',
       };
     }
     return null;
@@ -1832,7 +1874,63 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
     });
   }
 
+  function cancelLongPress() {
+    const press = longPressRef.current;
+    if (!press) return;
+    clearTimeout(press.timer);
+    press.detach();
+    longPressRef.current = null;
+  }
+
+  function startLongPress(pointerId: number, clientX: number, clientY: number, screenX: number, screenY: number, pdfX: number, pdfY: number) {
+    cancelLongPress();
+    // Listen on the window: a finger pan may capture the pointer elsewhere,
+    // and the page must not open a menu when the finger scrolls or pinches.
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) {
+        if (Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > LONG_PRESS_SLOP_PX) cancelLongPress();
+      } else if (ev.buttons !== 0) {
+        cancelLongPress(); // a second finger (pinch) or the Pencil
+      }
+    };
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) cancelLongPress();
+    };
+    const onOther = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) cancelLongPress();
+    };
+    const onScroll = () => cancelLongPress();
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onEnd, true);
+    window.addEventListener('pointercancel', onEnd, true);
+    window.addEventListener('pointerdown', onOther, true);
+    window.addEventListener('scroll', onScroll, true);
+    const detach = () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onEnd, true);
+      window.removeEventListener('pointercancel', onEnd, true);
+      window.removeEventListener('pointerdown', onOther, true);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+    longPressRef.current = {
+      pointerId,
+      detach,
+      timer: setTimeout(() => {
+        detach();
+        longPressRef.current = null;
+        if (mode.current !== 'idle') return;
+        setEmptyTapMenu({ screenX, screenY, pdfX, pdfY });
+        try {
+          navigator.vibrate?.(8);
+        } catch {
+          // no haptics
+        }
+      }, LONG_PRESS_MENU_MS),
+    };
+  }
+
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    cancelLongPress();
     if (emptyTapMenu) setEmptyTapMenu(null);
     if (regionCapture) setRegionCapture(null);
     if (textEditingRef.current && textOverlay && document.activeElement !== textareaRef.current) {
@@ -1900,6 +1998,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
         } else {
           lastFingerTapRef.current = null;
         }
+        if (e.isPrimary) startLongPress(e.pointerId, e.clientX, e.clientY, fx, fy, fPdf.x, fPdf.y);
         return; // Let native 1-finger scroll / 2-finger pinch-zoom handle it
       }
     } else if (e.pointerType === 'pen' && fingerSelectionRef.current && selectedTool !== 'select' && selectedTool !== 'lasso') {
@@ -3935,9 +4034,7 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
               void import('../../commands/snapshotCommands').then((m) =>
                 m.copySnapshot(identity, pageIndex, targetRect, transform.displayRotation),
               );
-              if (activeTool === 'snapshot') {
-                useUIStore.getState().setActiveTool('lasso');
-              }
+              leaveSnapshotTool('lasso');
             }}
             onInsertAsImage={() => {
               const targetRect = regionCapture.rect;
@@ -3945,15 +4042,21 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
               void import('../../commands/snapshotCommands').then((m) =>
                 m.insertSnapshotAsImage(identity, pageIndex, targetRect, transform.displayRotation),
               );
-              if (activeTool === 'snapshot') {
-                useUIStore.getState().setActiveTool('select');
-              }
+              // The new picture is selected so it can be moved; the select tool keeps it that way.
+              toolBeforeSnapshot = null;
+              leaveSnapshotTool('select');
+            }}
+            onShare={() => {
+              const targetRect = regionCapture.rect;
+              setRegionCapture(null);
+              void import('../../commands/snapshotCommands').then((m) =>
+                m.shareSnapshot(identity, pageIndex, targetRect, transform.displayRotation),
+              );
+              leaveSnapshotTool('lasso');
             }}
             onCancel={() => {
               setRegionCapture(null);
-              if (activeTool === 'snapshot') {
-                useUIStore.getState().setActiveTool('lasso');
-              }
+              leaveSnapshotTool('lasso');
             }}
           />
         </div>
@@ -3972,6 +4075,8 @@ const AnnotationCanvas = React.memo<AnnotationCanvasProps>(function AnnotationCa
           }}
           onAreaScreenshot={() => {
             setEmptyTapMenu(null);
+            const current = useUIStore.getState().activeTool;
+            toolBeforeSnapshot = current === 'snapshot' ? toolBeforeSnapshot : current;
             useUIStore.getState().setActiveTool('snapshot');
           }}
           onInsertImage={() => {

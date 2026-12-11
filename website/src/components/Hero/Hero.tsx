@@ -56,7 +56,7 @@ export function Hero() {
             </a>
           </div>
           <p className="hero__notice">
-            Free v1.8.2 for macOS, iPadOS, iOS &amp; Windows · Real-time iCloud Drive &amp; Cloud Folder sync.
+            Free v1.8.3 for macOS, iPadOS, iOS &amp; Windows · Real-time iCloud Drive &amp; Cloud Folder sync.
           </p>
         </div>
 

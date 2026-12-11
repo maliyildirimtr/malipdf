@@ -7,7 +7,7 @@ import {
   type InkStabilizer,
   type PathCommand,
 } from '../inkGeometry';
-import { LiveInkBuilder, UNIFORM_FILL_MIN_WIDTH, type LiveInkStyle } from '../liveInk';
+import { LiveInkBuilder, UNIFORM_FILL_MIN_WIDTH, nibShape, type LiveInkStyle } from '../liveInk';
 
 /** Deterministic pseudo-random numbers. */
 function rng(seed: number) {
@@ -41,6 +41,7 @@ function fullShape(style: LiveInkStyle, points: InputPoint[]): { mode: 'fill' | 
     return { mode: 'fill', commands: points.length < 2 ? [] : uniformStrokeOutline(points, style.width, true, false) };
   }
   const stabilized = stabilizePoints(points, style.stabilizer);
+  if (style.nib) return { mode: 'fill', commands: nibShape(stabilized, style.width, style.smooth, style.pressure, style.nib) };
   const shape = penShape(stabilized, style.width, style.smooth, style.pressure);
   if (shape.mode === 'stroke' && style.width >= UNIFORM_FILL_MIN_WIDTH && stabilized.length >= 2) {
     return { mode: 'fill', commands: uniformStrokeOutline(stabilized, style.width, style.smooth, true) };
@@ -81,6 +82,10 @@ const STYLES: [string, LiveInkStyle][] = [
   ['thin pen, no smoothing', { kind: 'pen', width: 1.5, smooth: false, pressure: false, stabilizer: 'basic' }],
   ['thick uniform pen', { kind: 'pen', width: 8, smooth: true, pressure: false, stabilizer: 'silky' }],
   ['highlighter', { kind: 'highlighter', width: 18, smooth: true, pressure: false }],
+  ['fountain pen', { kind: 'pen', width: 4, smooth: true, pressure: true, stabilizer: 'basic', nib: 'fountain' }],
+  ['fountain pen without pressure', { kind: 'pen', width: 3, smooth: true, pressure: false, stabilizer: 'off', nib: 'fountain' }],
+  ['pencil', { kind: 'pen', width: 3, smooth: true, pressure: true, stabilizer: 'soft', nib: 'pencil' }],
+  ['marker', { kind: 'pen', width: 7, smooth: false, pressure: true, stabilizer: 'fluid', nib: 'marker' }],
 ];
 
 describe('LiveInkBuilder (dry + wet == full outline)', () => {
@@ -124,8 +129,10 @@ describe('LiveInkBuilder (dry + wet == full outline)', () => {
     expect(resets).toEqual([1, 11]);
   });
 
-  it('keeps the per-event work bounded on a long stroke (no O(n) re-tessellation)', () => {
-    const style: LiveInkStyle = { kind: 'pen', width: 3, smooth: true, pressure: true, stabilizer: 'basic' };
+  for (const style of [
+    { kind: 'pen', width: 3, smooth: true, pressure: true, stabilizer: 'basic' },
+    { kind: 'pen', width: 3, smooth: true, pressure: true, stabilizer: 'basic', nib: 'fountain' },
+  ] as LiveInkStyle[]) it(`keeps the per-event work bounded on a long stroke (no O(n) re-tessellation)${style.nib ? `: ${style.nib}` : ''}`, () => {
     const stroke = makeStroke(2000, 9);
     const builder = new LiveInkBuilder(style);
     let maxWet = 0;

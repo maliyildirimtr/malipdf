@@ -76,6 +76,7 @@ import type { ExportFontSet } from './exportFonts';
 import { fontFamilyKey, fontGroup, fontStyleKey, type FontGroup, type FontStyleKey } from './fontFamilies';
 import { layoutTextLines, LINE_HEIGHT, TEXT_PADDING } from './textLayout';
 import { captureEditableState, writeEditableData, type EditableAsset } from './editableData';
+import { precompressStreams } from './asyncDeflate';
 import { appendBookmarksToOutline } from './outlineWriter';
 import { highlightShape, type InkShape, type PathCommand } from './inkGeometry';
 import { penStyleOpacity, styledPenShape } from './penStyles';
@@ -951,6 +952,19 @@ function cloneAnnotation(annotation: Annotation): Annotation {
   }
 }
 
+/**
+ * Lets pending input (the next pen stroke) run during a long export: the
+ * export works on a frozen snapshot, so pausing between annotations is safe.
+ */
+let sliceStartedAt = 0;
+const EXPORT_SLICE_MS = 8;
+async function yieldToInput(): Promise<void> {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (now - sliceStartedAt < EXPORT_SLICE_MS) return;
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  sliceStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
 export function createAnnotationSnapshot(annotations: DocumentAnnotations): DocumentAnnotations {
   const snapshot = new Map<number, readonly Annotation[]>();
   for (const [pageIndex, pageAnnotations] of annotations) {
@@ -1072,6 +1086,7 @@ export async function exportAnnotatedPdf(
     }
 
     for (const annotation of pageAnnotations) {
+      await yieldToInput();
       try {
         switch (annotation.type) {
           case 'stroke':
@@ -1163,6 +1178,9 @@ export async function exportAnnotatedPdf(
   // Editable saves keep the catalog outside object streams so reopening can
   // detect MaliPDF data with a cheap byte search.
   // Field appearances were already made above (with a Unicode font if needed).
+  // Compress the new streams natively and in small steps instead of inside
+  // save(): a silent auto-save must never block the next pen stroke.
+  await precompressStreams(pdfDoc);
   const pdfBytes = await pdfDoc.save({
     ...(keepEditable ? { useObjectStreams: false } : {}),
     ...(options?.formValues?.size ? { updateFieldAppearances: false } : {}),

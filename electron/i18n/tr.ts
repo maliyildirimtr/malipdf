@@ -1225,6 +1225,21 @@ export const TR: Readonly<Record<string, string>> = {
   'Scratch back and forth densely to erase': 'Silmek için üzerinde sıkça ileri geri karalayın',
   'Scratch back and forth with the pen to erase': 'Kalemle sıkça karalayarak sil',
   'Also available when writing with the pen.': 'Kalemle yazarken de geçerlidir.',
+  // ── Copy, cut, paste and screenshots ─────────────────────────────────────
+  'Cut selection': 'Seçim kesildi',
+  'Copied. Long-press the page with a finger and tap Paste.': 'Kopyalandı. Yapıştırmak için sayfaya parmağınızla basılı tutun ve Yapıştır\'a dokunun.',
+  'Cut. Long-press any page with a finger and tap Paste.': 'Kesildi. Herhangi bir sayfaya parmağınızla basılı tutun ve Yapıştır\'a dokunun.',
+  'Nothing to paste — copy something here, on your Mac or in another app first.': 'Yapıştırılacak bir şey yok — önce burada, Mac\'inizde veya başka bir uygulamada bir şey kopyalayın.',
+  'Screenshot copied. Long-press the page with a finger and tap Paste, or paste it in any app.': 'Ekran alıntısı kopyalandı. Sayfaya parmağınızla basılı tutup Yapıştır\'a dokunun ya da istediğiniz uygulamaya yapıştırın.',
+  'Screenshot saved to Downloads.': 'Ekran alıntısı İndirilenler klasörüne kaydedildi.',
+  'Fountain pen gets thinner on fast strokes; pencil gets wider when tilted.': 'Dolma kalem hızlı çizgilerde incelir; kurşun kalem yatırınca kalınlaşır.',
+  'Apple Pencil & finger': 'Apple Pencil ve parmak',
+  'A finger scrolls and zooms, and a long press opens Paste and Screenshot. Only the pen (and the mouse) draws.': 'Parmak kaydırır ve yakınlaştırır; basılı tutunca Yapıştır ve Ekran Alıntısı menüsü açılır. Yalnızca kalem (ve fare) çizer.',
+  'Sounds': 'Sesler',
+  'Editing': 'Düzenleme',
+  'Paste (also text and pictures from other apps)': 'Yapıştır (diğer uygulamalardan metin ve resim de)',
+  'Paste menu on iPad': 'iPad\'de yapıştırma menüsü',
+  'Long-press with a finger': 'Parmakla basılı tut',
 };
 
 type Pattern = readonly [RegExp, (...groups: string[]) => string];
@@ -1266,6 +1281,8 @@ export const TR_PATTERNS: readonly Pattern[] = [
   [/^(.+) could not be inserted: (.+)$/s, (n, e) => `${n} eklenemedi: ${e}`],
   [/^Screenshot failed: (.+)$/s, (e) => `Ekran görüntüsü alınamadı: ${e}`],
   [/^The snapshot could not be copied: (.+)$/s, (e) => `Anlık görüntü kopyalanamadı: ${e}`],
+  [/^The snapshot could not be inserted: (.+)$/s, (e) => `Ekran alıntısı eklenemedi: ${e}`],
+  [/^The screenshot could not be shared: (.+)$/s, (e) => `Ekran alıntısı paylaşılamadı: ${e}`],
   [/^(.+) → (.+) \((\d+)% smaller, (\d+) images?\)\. Annotations are added when you save\.$/,
     (a, b, p, n) => `${a} → ${b} (%${p} daha küçük, ${n} görsel). Notlar kaydettiğinizde eklenir.`],
   [/^Recognized (\d+) words on (\d+) pages?\. Search, text highlight and copying now work there\.$/,
